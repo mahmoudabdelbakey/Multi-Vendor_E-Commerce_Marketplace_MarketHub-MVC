@@ -1,0 +1,111 @@
+@model VendorDashboardDto
+@{
+    ViewData["Title"] = "Vendor dashboard";
+}
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <h1 class="h3 mb-0">Dashboard</h1>
+    <div class="d-flex gap-2">
+        <a class="btn btn-primary" asp-area="Vendor" asp-controller="Products" asp-action="Create">Add product</a>
+        <a class="btn btn-outline-secondary" asp-area="Vendor" asp-controller="Products" asp-action="Index">My products</a>
+        <a class="btn btn-outline-secondary" asp-area="Vendor" asp-controller="Store" asp-action="Edit">Store profile</a>
+    </div>
+</div>
+
+@* Money: only paid orders count (paid or completed, not cancelled items). *@
+<div class="row g-3 mb-3">
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="card h-100"><div class="card-body">
+            <div class="text-muted small">Gross sales</div>
+            <div class="h3 mb-0">@Money(Model.GrossSales)</div>
+            <div class="text-muted small">Paid orders, before commission</div>
+        </div></div>
+    </div>
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="card h-100"><div class="card-body">
+            <div class="text-muted small">Marketplace commission</div>
+            <div class="h3 mb-0">@Money(Model.TotalCommission)</div>
+            <div class="text-muted small">Kept by MarketHub</div>
+        </div></div>
+    </div>
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="card h-100 border-success"><div class="card-body">
+            <div class="text-muted small">Net earnings</div>
+            <div class="h3 mb-0 text-success">@Money(Model.NetEarnings)</div>
+            <div class="text-muted small">Your share after commission</div>
+        </div></div>
+    </div>
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="card h-100"><div class="card-body">
+            <div class="text-muted small">Products</div>
+            <div class="h3 mb-0">@Model.ProductCount</div>
+            <div class="text-muted small">@Model.ActiveProductCount visible in the store</div>
+        </div></div>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-12 col-md-4">
+        <div class="card h-100"><div class="card-body d-flex justify-content-between align-items-center">
+            <div><div class="text-muted small">To ship</div><div class="h4 mb-0">@Model.PendingItems</div></div>
+            <span class="badge @FulfillmentBadge(FulfillmentStatus.Pending)">Pending</span>
+        </div></div>
+    </div>
+    <div class="col-12 col-md-4">
+        <div class="card h-100"><div class="card-body d-flex justify-content-between align-items-center">
+            <div><div class="text-muted small">On the way</div><div class="h4 mb-0">@Model.ShippedItems</div></div>
+            <span class="badge @FulfillmentBadge(FulfillmentStatus.Shipped)">Shipped</span>
+        </div></div>
+    </div>
+    <div class="col-12 col-md-4">
+        <div class="card h-100"><div class="card-body d-flex justify-content-between align-items-center">
+            <div><div class="text-muted small">Delivered</div><div class="h4 mb-0">@Model.DeliveredItems</div></div>
+            <span class="badge @FulfillmentBadge(FulfillmentStatus.Delivered)">Delivered</span>
+        </div></div>
+    </div>
+</div>
+
+<h2 class="h5 mb-2">Latest sold items</h2>
+@if (Model.RecentItems.Count == 0)
+{
+    <div class="card card-body text-center py-5">
+        <p class="lead mb-1">No paid orders yet.</p>
+        <p class="text-muted mb-0">When a customer pays for one of your products it will show up here.</p>
+    </div>
+}
+else
+{
+    <div class="card">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th scope="col">Order</th>
+                        <th scope="col">Date</th>
+                        <th scope="col">Product</th>
+                        <th scope="col" class="text-end">Qty</th>
+                        <th scope="col" class="text-end">Total</th>
+                        <th scope="col" class="text-end">Commission</th>
+                        <th scope="col" class="text-end">Net</th>
+                        <th scope="col">Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                @foreach (var item in Model.RecentItems)
+                {
+                    <tr>
+                        <td class="fw-semibold">@item.OrderNumber</td>
+                        <td class="text-nowrap">@DateText(item.OrderDate)</td>
+                        <td>@item.ProductName</td>
+                        <td class="text-end">@item.Quantity</td>
+                        <td class="text-end">@Money(item.LineTotal)</td>
+                        <td class="text-end">@(item.CommissionAmount is { } c ? Money(c) : "-")</td>
+                        <td class="text-end">@(item.VendorNetAmount is { } n ? Money(n) : "-")</td>
+                        <td><span class="badge @FulfillmentBadge(item.FulfillmentStatus)">@item.FulfillmentStatus</span></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
