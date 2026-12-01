@@ -87,8 +87,19 @@ else
                         <strong>@Model.Total.ToString("C")</strong>
                     </p>
                     <p class="small text-muted">
-                        Unavailable items are excluded. Checkout will be added in a later task.
+                        Unavailable items are excluded. Final prices and stock are verified at checkout.
                     </p>
+                    @if (!Model.HasUnavailable && Model.Total > 0)
+                    {
+                        <a class="btn btn-primary w-100 mb-2"
+                           asp-controller="Checkout" asp-action="Index">Proceed to checkout</a>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-primary w-100 mb-2" disabled>
+                            Resolve unavailable items to checkout
+                        </button>
+                    }
                     <a class="btn btn-outline-secondary w-100"
                        asp-controller="Home" asp-action="Index">Continue shopping</a>
                 </div>
