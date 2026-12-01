@@ -7,11 +7,11 @@ namespace MarketHub.MVC.ViewModels;
 public class ApplyVendorViewModel
 {
     [Required(ErrorMessage = "Please enter a store name."),
-     StringLength(100, MinimumLength = 3, ErrorMessage = "The store name must be between 3 and 100 characters."),
+     StringLength(100, MinimumLength = 3, ErrorMessage = "Store name must be between 3 and 100 characters."),
      Display(Name = "Store name")]
     public string StoreName { get; set; } = string.Empty;
 
-    [StringLength(1000, ErrorMessage = "The description cannot be longer than 1000 characters.")]
+    [StringLength(1000, ErrorMessage = "Description must not exceed 1000 characters.")]
     public string? Description { get; set; }
 }
 

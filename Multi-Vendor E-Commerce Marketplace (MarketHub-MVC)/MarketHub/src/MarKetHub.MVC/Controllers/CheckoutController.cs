@@ -82,7 +82,11 @@ public sealed class CheckoutController : AppControllerBase
 
         if (!result.Success || string.IsNullOrWhiteSpace(result.Value))
         {
-            Flash(false, result.Message);
+            var errorMessage = string.IsNullOrWhiteSpace(result.Message)
+                ? "Unable to start checkout. Please try again."
+                : result.Message;
+
+            Flash(false, errorMessage);
             var refreshedCart = await _cartService.GetCartAsync(CurrentUserId, ct);
             if (refreshedCart.IsEmpty)
             {

@@ -64,6 +64,7 @@ public class AccountController : AppControllerBase
         _logger.LogInformation("New customer registered: {UserId}", user.Id);
 
         await _signIn.SignInAsync(user, isPersistent: false);
+        Flash(true, "Welcome to MarketHub! Your account has been created.");
         return RedirectToAction("Index", "Home");
     }
 
@@ -129,6 +130,7 @@ public class AccountController : AppControllerBase
     public async Task<IActionResult> Logout()
     {
         await _signIn.SignOutAsync();
+        Flash(true, "You have been logged out.");
         return RedirectToAction("Index", "Home");
     }
 
