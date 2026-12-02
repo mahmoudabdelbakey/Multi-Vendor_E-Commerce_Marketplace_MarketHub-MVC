@@ -8,6 +8,7 @@ namespace BankVault.Data
 {
     public class FileAccountRepository : IAccountRepository
     {
+
         private List<BankAccount> accounts;
         private string filePath;
 
@@ -38,7 +39,7 @@ namespace BankVault.Data
             SaveChanges();
         }
 
-        public BankAccount GetByAccountNumber(string accountNumber)
+        public BankAccount? GetByAccountNumber(string accountNumber)
         {
             for (int i = 0; i < accounts.Count; i++)
             {

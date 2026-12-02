@@ -7,7 +7,7 @@ namespace BankVault.Data
     public interface IAccountRepository
     {
         void Add(BankAccount account);
-        BankAccount GetByAccountNumber(string accountNumber);
+        BankAccount? GetByAccountNumber(string accountNumber);
         List<BankAccount> GetAll();
         void Update(BankAccount account);
         void Delete(string accountNumber);

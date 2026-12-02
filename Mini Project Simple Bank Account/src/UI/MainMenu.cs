@@ -4,6 +4,7 @@ using System.Text;
 using BankVault.Models;
 using BankVault.Transactions;
 using BankVault.Transactions.Exceptions;
+using BankVault.Data;
 
 namespace BankVault.UI
 {
@@ -11,11 +12,13 @@ namespace BankVault.UI
     {
         private readonly TransactionService transactionService;
         private readonly BankAccount account;
+        private readonly IAccountRepository repository;
 
-        public MainMenu(TransactionService service, BankAccount bankAccount)
+        public MainMenu(TransactionService service, BankAccount bankAccount, IAccountRepository accountRepository)
         {
             transactionService = service;
             account = bankAccount;
+            repository = accountRepository;
         }
 
         public void Run()
@@ -58,8 +61,47 @@ namespace BankVault.UI
                             break;
 
                         case 3:
+                            Console.Write("Enter Sender Account Number: ");
+                            string fromNumber = Console.ReadLine() ?? "";
+
+                            Console.Write("Enter Receiver Account Number: ");
+                            string toNumber = Console.ReadLine() ?? "";
+
+                            BankAccount? fromAccount =
+                                repository.GetByAccountNumber(fromNumber);
+
+                            BankAccount? toAccount =
+                                repository.GetByAccountNumber(toNumber);
+
+                            if (fromAccount == null)
+                            {
+                                Console.WriteLine("Sender account not found.");
+                                break;
+                            }
+
+                            if (toAccount == null)
+                            {
+                                Console.WriteLine("Receiver account not found.");
+                                break;
+                            }
+
+                            decimal transferAmount =
+                                ConsoleHelper.ReadAmount("Enter transfer amount: ");
+
+                            transactionService.Transfer(
+                                fromAccount,
+                                toAccount,
+                                transferAmount);
+
+                            repository.SaveChanges();
+
+                            Console.WriteLine("Transfer completed successfully!");
+
                             Console.WriteLine(
-                                "Transfer requires a second account. Not connected yet.");
+                                $"Sender New Balance: {fromAccount.Balance:C}");
+
+                            Console.WriteLine(
+                                $"Receiver New Balance: {toAccount.Balance:C}");
                             break;
 
                         case 4:

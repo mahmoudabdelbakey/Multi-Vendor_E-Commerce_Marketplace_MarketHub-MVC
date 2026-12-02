@@ -1,0 +1,84 @@
+@model VendorOrdersViewModel
+@{
+    ViewData["Title"] = "Orders to ship";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h1 class="h3 mb-0">Orders to ship</h1>
+    <form method="get" class="d-flex gap-2">
+        <select class="form-select" name="status" onchange="this.form.submit()">
+            <option value="">All statuses</option>
+            @foreach (var s in new[] { FulfillmentStatus.Pending, FulfillmentStatus.Shipped, FulfillmentStatus.Delivered })
+            {
+                <option value="@s" selected="@(Model.Status == s)">@s</option>
+            }
+        </select>
+        <noscript><button class="btn btn-outline-secondary" type="submit">Filter</button></noscript>
+    </form>
+</div>
+<p class="text-muted small">Only the items that belong to your store are shown, and only for orders that were already paid.</p>
+
+@if (Model.Result.Items.Count == 0)
+{
+    <div class="alert alert-light border">No order items.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+            <tr>
+                <th>Order</th><th>Date</th><th>Product</th>
+                <th class="text-end">Qty</th><th class="text-end">Total</th><th class="text-end">Your net</th>
+                <th>Ship to</th><th>Status</th><th></th>
+            </tr>
+            </thead>
+            <tbody>
+            @foreach (var i in Model.Result.Items)
+            {
+                <tr>
+                    <td>@i.OrderNumber</td>
+                    <td>@DateText(i.OrderDate)</td>
+                    <td>@i.ProductName</td>
+                    <td class="text-end">@i.Quantity</td>
+                    <td class="text-end">@Money(i.LineTotal)</td>
+                    <td class="text-end">@(i.VendorNetAmount is { } net ? Money(net) : "-")</td>
+                    <td class="small">@i.ShipToName<br />@i.ShipToAddress<br />@i.ShipToCity, @i.ShipToCountry<br />@i.ShipToPhone</td>
+                    <td><span class="badge @FulfillmentBadge(i.FulfillmentStatus)">@i.FulfillmentStatus</span></td>
+                    <td class="text-end">
+                        @if (i.FulfillmentStatus == FulfillmentStatus.Pending)
+                        {
+                            <form asp-area="Vendor" asp-controller="Orders" asp-action="Ship" asp-route-id="@i.ItemId" method="post">
+                                <button class="btn btn-primary btn-sm" type="submit">Mark shipped</button>
+                            </form>
+                        }
+                        else if (i.FulfillmentStatus == FulfillmentStatus.Shipped)
+                        {
+                            <form asp-area="Vendor" asp-controller="Orders" asp-action="Deliver" asp-route-id="@i.ItemId" method="post">
+                                <button class="btn btn-success btn-sm" type="submit">Mark delivered</button>
+                            </form>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+
+    @if (Model.Result.TotalPages > 1)
+    {
+        <nav aria-label="Orders pagination">
+            <ul class="pagination justify-content-center">
+                <li class="page-item @(Model.Result.HasPrevious ? "" : "disabled")">
+                    <a class="page-link" asp-area="Vendor" asp-controller="Orders" asp-action="Index"
+                       asp-route-status="@Model.Status" asp-route-page="@(Model.Result.Page - 1)">Previous</a>
+                </li>
+                <li class="page-item disabled"><span class="page-link">Page @Model.Result.Page of @Model.Result.TotalPages</span></li>
+                <li class="page-item @(Model.Result.HasNext ? "" : "disabled")">
+                    <a class="page-link" asp-area="Vendor" asp-controller="Orders" asp-action="Index"
+                       asp-route-status="@Model.Status" asp-route-page="@(Model.Result.Page + 1)">Next</a>
+                </li>
+            </ul>
+        </nav>
+    }
+}

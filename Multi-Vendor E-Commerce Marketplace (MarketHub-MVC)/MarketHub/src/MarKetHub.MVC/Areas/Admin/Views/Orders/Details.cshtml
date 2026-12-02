@@ -1,0 +1,74 @@
+@using MarketHub.BLL.Models
+@using static MarketHub.MVC.Infrastructure.UiHelpers
+@model OrderDetailsDto
+@{
+    ViewData["Title"] = "Order " + Model.OrderNumber;
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="h3 mb-0">Order @Model.OrderNumber</h1>
+    <a class="btn btn-outline-secondary" asp-area="Admin" asp-controller="Orders" asp-action="Index">All orders</a>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-8">
+        <div class="card">
+            <div class="card-header fw-semibold">Items</div>
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead>
+                    <tr><th>Product</th><th>Store</th><th class="text-end">Price</th><th class="text-end">Qty</th><th class="text-end">Total</th><th>Delivery</th></tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var item in Model.Items)
+                    {
+                        <tr>
+                            <td>@item.ProductName</td>
+                            <td>@item.StoreName</td>
+                            <td class="text-end">@Money(item.UnitPrice)</td>
+                            <td class="text-end">@item.Quantity</td>
+                            <td class="text-end">@Money(item.LineTotal)</td>
+                            <td>
+                                <span class="badge @FulfillmentBadge(item.FulfillmentStatus)">@item.FulfillmentStatus</span>
+                                @if (item.ShippedAt is not null)
+                                {
+                                    <div class="small text-muted">Shipped @DateText(item.ShippedAt)</div>
+                                }
+                                @if (item.DeliveredAt is not null)
+                                {
+                                    <div class="small text-muted">Delivered @DateText(item.DeliveredAt)</div>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                    <tfoot>
+                    <tr><th colspan="4" class="text-end">Total</th><th class="text-end">@Money(Model.TotalAmount)</th><th></th></tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-4">
+        <div class="card mb-3">
+            <div class="card-header fw-semibold">Order</div>
+            <ul class="list-group list-group-flush">
+                <li class="list-group-item d-flex justify-content-between"><span>Number</span><strong>@Model.OrderNumber</strong></li>
+                <li class="list-group-item d-flex justify-content-between"><span>Status</span><span class="badge @OrderBadge(Model.Status)">@Model.Status</span></li>
+                <li class="list-group-item d-flex justify-content-between"><span>Placed</span><span>@DateText(Model.CreatedAt)</span></li>
+                <li class="list-group-item d-flex justify-content-between"><span>Paid</span><span>@DateText(Model.PaidAt)</span></li>
+                <li class="list-group-item d-flex justify-content-between"><span>Customer</span><span>@Model.CustomerName</span></li>
+                <li class="list-group-item d-flex justify-content-between"><span>Email</span><span>@Model.CustomerEmail</span></li>
+            </ul>
+        </div>
+        <div class="card">
+            <div class="card-header fw-semibold">Ship to</div>
+            <div class="card-body">
+                <div>@Model.Shipping.FullName</div>
+                <div>@Model.Shipping.Address</div>
+                <div>@Model.Shipping.City, @Model.Shipping.Country</div>
+                <div class="text-muted">@Model.Shipping.Phone</div>
+            </div>
+        </div>
+    </div>
+</div>

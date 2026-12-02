@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 namespace MarketHub.BLL.Services;
 
 /// <summary>
-/// TASK-41 &amp; TASK-42: Customer order history, details, pending-order cancellation,
+/// TASK-41 & TASK-42: Customer order history, details, pending-order cancellation,
 /// and idempotent order cancellation + stock restoration used by customer cancel, webhooks, and cleanup.
 /// </summary>
 public sealed class OrderService : IOrderService
@@ -153,69 +153,245 @@ public sealed class OrderService : IOrderService
             : Result.Fail("Only orders awaiting payment can be cancelled.");
     }
 
+    // ------------------------------------------------------------------ TASK-44: cancel + release stock
+
+    /// <summary>
+    /// Cancels a PendingPayment order and gives the reserved stock back.
+    /// Idempotent and race-safe: the conditional UPDATE on the order status lets exactly ONE caller win,
+    /// so the stock can never be released twice (two webhook deliveries, webhook + customer, ...).
+    /// Joins the caller's transaction when one is already open (the webhook runs inside one).
+    /// </summary>
+    /// <returns>true when THIS call cancelled the order; false when it was not PendingPayment (nothing changed).</returns>
     public async Task<bool> CancelAndReleaseStockAsync(int orderId, string reason, CancellationToken ct = default)
     {
-        if (orderId <= 0)
+        var ownsTransaction = _db.Database.CurrentTransaction is null;
+        var tx = ownsTransaction ? await _db.Database.BeginTransactionAsync(ct) : null;
+
+        try
         {
-            return false;
+            var won = await _db.Orders
+                .Where(o => o.Id == orderId && o.Status == OrderStatus.PendingPayment)
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, OrderStatus.Cancelled), ct);
+
+            if (won == 0)
+            {
+                return false;
+            }
+
+            var message = reason.Length > 500 ? reason[..500] : reason;
+            DateTime? now = DateTime.UtcNow;
+
+            await _db.OrderItems
+                .Where(i => i.OrderId == orderId)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.FulfillmentStatus, FulfillmentStatus.Cancelled), ct);
+
+            await _db.Payments
+                .Where(p => p.OrderId == orderId && p.Status == PaymentStatus.Pending)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(p => p.Status, PaymentStatus.Expired)
+                    .SetProperty(p => p.FailureMessage, message)
+                    .SetProperty(p => p.CompletedAt, now), ct);
+
+            var lines = await _db.OrderItems.AsNoTracking()
+                .Where(i => i.OrderId == orderId)
+                .Select(i => new { i.ProductId, i.Quantity })
+                .ToListAsync(ct);
+
+            foreach (var line in lines)
+            {
+                var quantity = line.Quantity;
+                await _db.Products
+                    .Where(p => p.Id == line.ProductId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.StockQuantity, p => p.StockQuantity + quantity), ct);
+            }
+
+            if (tx is not null)
+            {
+                await tx.CommitAsync(ct);
+            }
+
+            _logger.LogInformation("Order {OrderId} cancelled and stock released. Reason: {Reason}", orderId, reason);
+            return true;
+        }
+        finally
+        {
+            if (tx is not null)
+            {
+                await tx.DisposeAsync();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ TASK-45: vendor
+
+    /// <summary>The vendor sees ONLY his own items, and only after the order was paid.</summary>
+    public async Task<PagedResult<VendorOrderItemDto>> ListItemsForVendorAsync(
+        int vendorId, FulfillmentStatus? status, int page, int pageSize, CancellationToken ct = default)
+    {
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        var q = _db.OrderItems.AsNoTracking().Where(i =>
+            i.VendorProfileId == vendorId
+            && (i.Order.Status == OrderStatus.Paid || i.Order.Status == OrderStatus.Completed));
+
+        if (status is { } s)
+        {
+            q = q.Where(i => i.FulfillmentStatus == s);
+        }
+
+        var total = await q.CountAsync(ct);
+        var items = await q
+            .OrderByDescending(i => i.Order.CreatedAt).ThenByDescending(i => i.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(i => new VendorOrderItemDto(
+                i.Id, i.OrderId, i.Order.OrderNumber, i.Order.CreatedAt,
+                i.ProductId, i.ProductNameSnapshot, i.Quantity, i.UnitPrice, i.LineTotal,
+                i.FulfillmentStatus,
+                i.Order.ShippingFullName, i.Order.ShippingPhone, i.Order.ShippingAddress,
+                i.Order.ShippingCity, i.Order.ShippingCountry,
+                i.CommissionRecord != null ? i.CommissionRecord.CommissionAmount : (decimal?)null,
+                i.CommissionRecord != null ? i.CommissionRecord.VendorNetAmount : (decimal?)null))
+            .ToListAsync(ct);
+
+        return new PagedResult<VendorOrderItemDto> { Items = items, Page = page, PageSize = pageSize, TotalCount = total };
+    }
+
+    /// <summary>
+    /// Pending -> Shipped -> Delivered, in this order only. The item must belong to the vendor (otherwise "not found",
+    /// so one vendor can never touch another vendor's item) and its order must be Paid.
+    /// </summary>
+    public async Task<Result> UpdateFulfillmentAsync(
+        int vendorId, int orderItemId, FulfillmentStatus newStatus, CancellationToken ct = default)
+    {
+        var item = await _db.OrderItems.AsNoTracking()
+            .Where(i => i.Id == orderItemId && i.VendorProfileId == vendorId)
+            .Select(i => new { i.Id, i.OrderId, i.FulfillmentStatus, OrderStatus = i.Order.Status })
+            .FirstOrDefaultAsync(ct);
+
+        if (item is null)
+        {
+            return Result.NotFoundResult("Order item not found.");
+        }
+
+        if (item.OrderStatus != OrderStatus.Paid)
+        {
+            return Result.Fail("Only items of paid orders can be shipped or delivered.");
+        }
+
+        FulfillmentStatus expectedCurrent;
+        switch (newStatus)
+        {
+            case FulfillmentStatus.Shipped: expectedCurrent = FulfillmentStatus.Pending; break;
+            case FulfillmentStatus.Delivered: expectedCurrent = FulfillmentStatus.Shipped; break;
+            default: return Result.Fail("This status change is not allowed.");
+        }
+
+        if (item.FulfillmentStatus != expectedCurrent)
+        {
+            return Result.Fail($"An item that is {item.FulfillmentStatus} cannot move to {newStatus}.");
         }
 
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
 
-        // Atomic guard: only a single caller transitioning PendingPayment -> Cancelled may restore stock.
-        var updatedOrders = await _db.Orders
-            .Where(o => o.Id == orderId && o.Status == OrderStatus.PendingPayment)
-            .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, OrderStatus.Cancelled), ct);
-
-        if (updatedOrders != 1)
-        {
-            await tx.RollbackAsync(ct);
-            return false;
-        }
-
-        var itemsToRelease = await _db.OrderItems
-            .AsNoTracking()
-            .Where(i => i.OrderId == orderId)
-            .GroupBy(i => i.ProductId)
-            .Select(g => new { ProductId = g.Key, Quantity = g.Sum(i => i.Quantity) })
-            .OrderBy(x => x.ProductId)
-            .ToListAsync(ct);
-
-        var now = DateTime.UtcNow;
-
-        foreach (var line in itemsToRelease)
-        {
-            await _db.Products
-                .Where(p => p.Id == line.ProductId)
+        // Conditional UPDATE: a double click or two browser tabs can not apply the same step twice.
+        DateTime? now = DateTime.UtcNow;
+        var changed = newStatus == FulfillmentStatus.Shipped
+            ? await _db.OrderItems
+                .Where(i => i.Id == item.Id && i.VendorProfileId == vendorId && i.FulfillmentStatus == expectedCurrent)
                 .ExecuteUpdateAsync(s => s
-                    .SetProperty(p => p.StockQuantity, p => p.StockQuantity + line.Quantity)
-                    .SetProperty(p => p.UpdatedAt, _ => now), ct);
-        }
+                    .SetProperty(i => i.FulfillmentStatus, newStatus)
+                    .SetProperty(i => i.ShippedAt, now), ct)
+            : await _db.OrderItems
+                .Where(i => i.Id == item.Id && i.VendorProfileId == vendorId && i.FulfillmentStatus == expectedCurrent)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(i => i.FulfillmentStatus, newStatus)
+                    .SetProperty(i => i.DeliveredAt, now), ct);
 
-        await _db.OrderItems
-            .Where(i => i.OrderId == orderId && i.FulfillmentStatus == FulfillmentStatus.Pending)
-            .ExecuteUpdateAsync(s => s.SetProperty(i => i.FulfillmentStatus, FulfillmentStatus.Cancelled), ct);
-
-        var trimmedReason = string.IsNullOrWhiteSpace(reason)
-            ? "Order cancelled."
-            : reason.Trim();
-        if (trimmedReason.Length > 500)
+        if (changed == 0)
         {
-            trimmedReason = trimmedReason[..500];
+            return Result.Fail("This item was already updated. Refresh the page.");
         }
 
-        await _db.Payments
-            .Where(p => p.OrderId == orderId && p.Status == PaymentStatus.Pending)
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(p => p.Status, PaymentStatus.Expired)
-                .SetProperty(p => p.FailureMessage, _ => trimmedReason)
-                .SetProperty(p => p.CompletedAt, _ => now), ct);
+        if (newStatus == FulfillmentStatus.Delivered)
+        {
+            await CompleteOrderIfAllDeliveredAsync(item.OrderId, ct);
+        }
 
         await tx.CommitAsync(ct);
-        _db.ChangeTracker.Clear();
+        return Result.Ok(newStatus == FulfillmentStatus.Shipped ? "Marked as shipped." : "Marked as delivered.");
+    }
 
-        _logger.LogInformation("Cancelled pending order {OrderId} and released stock ({Reason}).", orderId, trimmedReason);
-        return true;
+    /// <summary>The order becomes Completed when every item that was not cancelled is Delivered.</summary>
+    private async Task CompleteOrderIfAllDeliveredAsync(int orderId, CancellationToken ct)
+    {
+        var allDelivered = await _db.OrderItems.AsNoTracking()
+            .Where(i => i.OrderId == orderId && i.FulfillmentStatus != FulfillmentStatus.Cancelled)
+            .AllAsync(i => i.FulfillmentStatus == FulfillmentStatus.Delivered, ct);
+
+        if (allDelivered)
+        {
+            await _db.Orders
+                .Where(o => o.Id == orderId && o.Status == OrderStatus.Paid)
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, OrderStatus.Completed), ct);
+        }
+    }
+    // ------------------------------------------------------------------ TASK-46: admin
+
+    public async Task<PagedResult<AdminOrderDto>> ListAllAsync(
+        OrderStatus? status, int page, int pageSize, CancellationToken ct = default)
+    {
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        var q = _db.Orders.AsNoTracking().AsQueryable();
+        if (status is { } s)
+        {
+            q = q.Where(o => o.Status == s);
+        }
+
+        var total = await q.CountAsync(ct);
+        var items = await q
+            .OrderByDescending(o => o.CreatedAt).ThenByDescending(o => o.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(o => new AdminOrderDto(
+                o.Id, o.OrderNumber, o.Customer.Email ?? string.Empty, o.Status, o.TotalAmount, o.Currency,
+                o.CreatedAt, o.Items.Count, o.Items.Select(i => i.VendorProfileId).Distinct().Count()))
+            .ToListAsync(ct);
+
+        return new PagedResult<AdminOrderDto> { Items = items, Page = page, PageSize = pageSize, TotalCount = total };
+    }
+
+    public async Task<OrderDetailsDto?> GetForAdminAsync(int orderId, CancellationToken ct = default)
+    {
+        var o = await _db.Orders.AsNoTracking()
+            .Include(x => x.Customer)
+            .Include(x => x.Items).ThenInclude(i => i.Vendor)
+            .FirstOrDefaultAsync(x => x.Id == orderId, ct);
+
+        if (o is null)
+        {
+            return null;
+        }
+
+        return new OrderDetailsDto(
+            o.Id, o.OrderNumber, o.Status, o.TotalAmount, o.Currency, o.CreatedAt, o.PaidAt,
+            new ShippingInfo
+            {
+                FullName = o.ShippingFullName,
+                Phone = o.ShippingPhone,
+                Address = o.ShippingAddress,
+                City = o.ShippingCity,
+                Country = o.ShippingCountry
+            },
+            o.Customer.FullName,
+            o.Customer.Email ?? string.Empty,
+            o.Items
+                .OrderBy(i => i.VendorProfileId).ThenBy(i => i.Id)
+                .Select(i => new OrderItemDto(
+                    i.Id, i.ProductId, i.ProductNameSnapshot, i.VendorProfileId, i.Vendor.StoreName,
+                    i.UnitPrice, i.Quantity, i.LineTotal, i.FulfillmentStatus, i.ShippedAt, i.DeliveredAt))
+                .ToList());
     }
 
     public async Task<int> ExpireStalePendingOrdersAsync(TimeSpan olderThan, CancellationToken ct = default)
@@ -264,168 +440,7 @@ public sealed class OrderService : IOrderService
         return expiredCount;
     }
 
-    public async Task<PagedResult<VendorOrderItemDto>> ListItemsForVendorAsync(
-        int vendorId, FulfillmentStatus? status, int page, int pageSize, CancellationToken ct = default)
-    {
-        page = page < 1 ? 1 : page;
-        pageSize = pageSize < 1 ? DefaultPageSize : Math.Min(pageSize, MaxPageSize);
-
-        var query = _db.OrderItems
-            .AsNoTracking()
-            .Where(i => i.VendorProfileId == vendorId
-                && (i.Order.Status == OrderStatus.Paid || i.Order.Status == OrderStatus.Completed));
-
-        if (status.HasValue)
-        {
-            query = query.Where(i => i.FulfillmentStatus == status.Value);
-        }
-
-        var totalCount = await query.CountAsync(ct);
-
-        var items = await query
-            .OrderByDescending(i => i.Order.CreatedAt)
-            .ThenByDescending(i => i.Id)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .Select(i => new VendorOrderItemDto(
-                i.Id,
-                i.OrderId,
-                i.Order.OrderNumber,
-                i.Order.CreatedAt,
-                i.ProductId,
-                i.ProductNameSnapshot,
-                i.Quantity,
-                i.UnitPrice,
-                i.LineTotal,
-                i.FulfillmentStatus,
-                i.Order.ShippingFullName,
-                i.Order.ShippingPhone,
-                i.Order.ShippingAddress,
-                i.Order.ShippingCity,
-                i.Order.ShippingCountry,
-                i.CommissionRecord != null ? i.CommissionRecord.CommissionAmount : null,
-                i.CommissionRecord != null ? i.CommissionRecord.VendorNetAmount : null))
-            .ToListAsync(ct);
-
-        return new PagedResult<VendorOrderItemDto>
-        {
-            Items = items,
-            Page = page,
-            PageSize = pageSize,
-            TotalCount = totalCount
-        };
-    }
-
-    public async Task<Result> UpdateFulfillmentAsync(
-        int vendorId, int orderItemId, FulfillmentStatus newStatus, CancellationToken ct = default)
-    {
-        var item = await _db.OrderItems
-            .Include(i => i.Order)
-            .FirstOrDefaultAsync(i => i.Id == orderItemId && i.VendorProfileId == vendorId, ct);
-
-        if (item is null)
-        {
-            return Result.NotFoundResult("Order item not found.");
-        }
-
-        if (item.Order.Status != OrderStatus.Paid && item.Order.Status != OrderStatus.Completed)
-        {
-            return Result.Fail("Only paid orders can be fulfilled.");
-        }
-
-        var validTransition = (item.FulfillmentStatus, newStatus) switch
-        {
-            (FulfillmentStatus.Pending, FulfillmentStatus.Shipped) => true,
-            (FulfillmentStatus.Shipped, FulfillmentStatus.Delivered) => true,
-            _ => false
-        };
-
-        if (!validTransition)
-        {
-            return Result.Fail($"Cannot change fulfillment status from {item.FulfillmentStatus} to {newStatus}.");
-        }
-
-        var now = DateTime.UtcNow;
-        item.FulfillmentStatus = newStatus;
-        if (newStatus == FulfillmentStatus.Shipped)
-        {
-            item.ShippedAt = now;
-        }
-        else if (newStatus == FulfillmentStatus.Delivered)
-        {
-            item.ShippedAt ??= now;
-            item.DeliveredAt = now;
-        }
-
-        await _db.SaveChangesAsync(ct);
-
-        if (newStatus == FulfillmentStatus.Delivered && item.Order.Status == OrderStatus.Paid)
-        {
-            var hasUndelivered = await _db.OrderItems
-                .AnyAsync(i => i.OrderId == item.OrderId && i.FulfillmentStatus != FulfillmentStatus.Delivered, ct);
-
-            if (!hasUndelivered)
-            {
-                item.Order.Status = OrderStatus.Completed;
-                await _db.SaveChangesAsync(ct);
-            }
-        }
-
-        return Result.Ok($"Order item marked as {newStatus}.");
-    }
-
-    public async Task<PagedResult<AdminOrderDto>> ListAllAsync(
-        OrderStatus? status, int page, int pageSize, CancellationToken ct = default)
-    {
-        page = page < 1 ? 1 : page;
-        pageSize = pageSize < 1 ? DefaultPageSize : Math.Min(pageSize, MaxPageSize);
-
-        var query = _db.Orders.AsNoTracking();
-        if (status.HasValue)
-        {
-            query = query.Where(o => o.Status == status.Value);
-        }
-
-        var totalCount = await query.CountAsync(ct);
-
-        var items = await query
-            .OrderByDescending(o => o.CreatedAt)
-            .ThenByDescending(o => o.Id)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .Select(o => new AdminOrderDto(
-                o.Id,
-                o.OrderNumber,
-                o.Customer.Email ?? string.Empty,
-                o.Status,
-                o.TotalAmount,
-                o.Currency,
-                o.CreatedAt,
-                o.Items.Sum(i => (int?)i.Quantity) ?? 0,
-                o.Items.Select(i => i.VendorProfileId).Distinct().Count()))
-            .ToListAsync(ct);
-
-        return new PagedResult<AdminOrderDto>
-        {
-            Items = items,
-            Page = page,
-            PageSize = pageSize,
-            TotalCount = totalCount
-        };
-    }
-
-    public async Task<OrderDetailsDto?> GetForAdminAsync(int orderId, CancellationToken ct = default)
-    {
-        if (orderId <= 0)
-        {
-            return null;
-        }
-
-        return await ProjectOrderDetails(_db.Orders
-            .AsNoTracking()
-            .Where(o => o.Id == orderId))
-            .FirstOrDefaultAsync(ct);
-    }
+    
 
     private static IQueryable<OrderDetailsDto> ProjectOrderDetails(IQueryable<DAL.Entities.Order> query) =>
         query.Select(o => new OrderDetailsDto(

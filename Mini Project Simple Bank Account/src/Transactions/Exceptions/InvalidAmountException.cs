@@ -6,7 +6,7 @@ namespace BankVault.Transactions.Exceptions
 {
     internal class InvalidAmountException : Exception
     {
-        public InvalidAmountException (string message) : base (message)
+        public InvalidAmountException(string message) : base(message)
         {
 
         }

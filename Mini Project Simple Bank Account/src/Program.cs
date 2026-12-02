@@ -8,8 +8,8 @@ using BankVault.UI;
 // نعمل object من الكلاس. الكتابة بنوع الـ interface بتوضح إننا بنستخدم "العقد" بس
 IAccountRepository repo = new FileAccountRepository();
 
-var acc1 = new BankAccount("5010", "Mohamed", 10000, AccountType.Savings);
-var acc2 = new BankAccount("5011", "Ali", 5000, AccountType.Current);
+var acc1 = new BankAccount("5025", "Mohamed", 10000, AccountType.Savings);
+var acc2 = new BankAccount("5026", "Ali", 5000, AccountType.Current);
 
 // Add: بيضيف حساب ويحفظه في الملف على طول
 repo.Add(acc1);
@@ -21,7 +21,7 @@ foreach (BankAccount a in repo.GetAll())
     Console.WriteLine(a);
 
 // GetByAccountNumber: بيدوّر بالرقم، وبيرجّع null لو مش موجود
-BankAccount? found = repo.GetByAccountNumber("5001");
+BankAccount? found = repo.GetByAccountNumber("5019");
 Console.WriteLine(found);                              // يطبع حساب Ahmed
 Console.WriteLine(repo.GetByAccountNumber("0000"));    // فاضي (null)
 
@@ -30,14 +30,14 @@ acc1.Deposit(250);
 repo.Update(acc1);                                     // بيستبدله ويحفظ (الرصيد 1250)
 
 // SaveChanges: بيكتب كل اللي في الميموري في ملف JSON
-repo.SaveChanges();
+//repo.SaveChanges();
 
 // LoadData: بيرجّع يقرا من الملف ويرجّع الحسابات (يثبت إن الحفظ اشتغل)
 repo.LoadData();
-Console.WriteLine(repo.GetByAccountNumber("5001"));    // لسه رصيده 1250
+Console.WriteLine(repo.GetByAccountNumber("5019"));    // لسه رصيده 1250
 
 // Delete: بيمسح حساب بالرقم ويحفظ
-repo.Delete("5002");
+repo.Delete("5020");
 Console.WriteLine(repo.GetAll().Count);                // 1
 
 
@@ -55,7 +55,7 @@ BankAccount account = repository.GetAll()[0];
 
 // 4. Create the service and run the menu
 var service = new TransactionService(new TransactionHistory());
-var menu = new MainMenu(service, account);
+var menu = new MainMenu(service, account, repository);
 menu.Run();
 
 // 5. Save the new balance when the user exits

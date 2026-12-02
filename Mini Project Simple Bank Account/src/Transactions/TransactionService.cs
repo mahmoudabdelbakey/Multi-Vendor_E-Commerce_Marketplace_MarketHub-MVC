@@ -35,13 +35,15 @@ namespace BankVault.Transactions
 
 
         }
-        public void Transfer(
-       BankAccount _from,
-       BankAccount _to,
-       decimal amount)
+        public void Transfer( BankAccount _from,BankAccount _to,decimal amount)
         {
             ValidateAmount(amount);
 
+            if (_from.AccountNumber == _to.AccountNumber)
+            {
+                throw new InvalidOperationException(
+                    "Cannot transfer to the same account.");
+            }
 
             if (amount > _from.Balance)
             {
@@ -52,7 +54,7 @@ namespace BankVault.Transactions
             _from.Withdraw(amount);
             _to.Deposit(amount);
 
-            History.Add("Transfer", amount);
+            History.Add($"Transfer | From: {_from.AccountNumber} | To: {_to.AccountNumber}", amount);
 
         }
         static void ValidateAmount(decimal amount)
