@@ -1,0 +1,117 @@
+@model OrderDetailsDto
+@{
+    ViewData["Title"] = $"Order {Model.OrderNumber}";
+    var vendorGroups = Model.Items
+        .GroupBy(i => new { i.VendorId, i.StoreName })
+        .OrderBy(g => g.Key.StoreName)
+        .ToList();
+}
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+    <div>
+        <h1 class="h3 mb-1">Order @Model.OrderNumber</h1>
+        <p class="text-muted mb-0">
+            Placed on @DateText(Model.CreatedAt)
+            @if (Model.PaidAt.HasValue)
+            {
+                <span> &middot; Paid on @DateText(Model.PaidAt)</span>
+            }
+        </p>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <span class="badge @OrderBadge(Model.Status) fs-6">@Model.Status</span>
+        <a class="btn btn-outline-secondary btn-sm" asp-action="Index">Back to my orders</a>
+    </div>
+</div>
+
+@if (Model.Status == OrderStatus.PendingPayment)
+{
+    <div class="alert alert-warning d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4" role="alert">
+        <span>This order is awaiting payment confirmation. You can cancel it while it is still pending.</span>
+        <form asp-action="Cancel" asp-route-id="@Model.Id" method="post"
+              data-confirm="Cancel order @Model.OrderNumber and release reserved stock?">
+            <button type="submit" class="btn btn-sm btn-danger">Cancel pending order</button>
+        </form>
+    </div>
+}
+
+<div class="row g-4 mb-4">
+    <div class="col-md-6">
+        <div class="card h-100">
+            <div class="card-body">
+                <h2 class="h6 text-uppercase text-muted mb-3">Shipping details</h2>
+                <p class="mb-1 fw-semibold">@Model.Shipping.FullName</p>
+                <p class="mb-1">@Model.Shipping.Phone</p>
+                <p class="mb-1">@Model.Shipping.Address</p>
+                <p class="mb-0">@Model.Shipping.City, @Model.Shipping.Country</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-6">
+        <div class="card h-100">
+            <div class="card-body">
+                <h2 class="h6 text-uppercase text-muted mb-3">Order summary</h2>
+                <p class="d-flex justify-content-between mb-2">
+                    <span>Customer</span>
+                    <span>@Model.CustomerName (@Model.CustomerEmail)</span>
+                </p>
+                <p class="d-flex justify-content-between mb-2">
+                    <span>Total items</span>
+                    <span>@Model.Items.Sum(i => i.Quantity)</span>
+                </p>
+                <p class="d-flex justify-content-between mb-0 fs-5">
+                    <strong>Total (@Model.Currency)</strong>
+                    <strong>@Money(Model.TotalAmount)</strong>
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<h2 class="h5 mb-3">Items by store</h2>
+
+@foreach (var group in vendorGroups)
+{
+    <div class="card mb-3">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <strong>@group.Key.StoreName</strong>
+            <span class="text-muted small">Subtotal: @Money(group.Sum(i => i.LineTotal))</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th scope="col">Product</th>
+                        <th scope="col" class="text-end">Unit price</th>
+                        <th scope="col" class="text-end">Qty</th>
+                        <th scope="col" class="text-end">Line total</th>
+                        <th scope="col">Fulfillment</th>
+                    </tr>
+                </thead>
+                <tbody>
+                @foreach (var item in group)
+                {
+                    <tr>
+                        <td>@item.ProductName</td>
+                        <td class="text-end">@Money(item.UnitPrice)</td>
+                        <td class="text-end">@item.Quantity</td>
+                        <td class="text-end fw-semibold">@Money(item.LineTotal)</td>
+                        <td>
+                            <span class="badge @FulfillmentBadge(item.FulfillmentStatus)">@item.FulfillmentStatus</span>
+                            @if (item.DeliveredAt.HasValue)
+                            {
+                                <div class="small text-muted">Delivered @DateText(item.DeliveredAt)</div>
+                            }
+                            else if (item.ShippedAt.HasValue)
+                            {
+                                <div class="small text-muted">Shipped @DateText(item.ShippedAt)</div>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}

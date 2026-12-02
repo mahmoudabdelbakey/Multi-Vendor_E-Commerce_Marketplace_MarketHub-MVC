@@ -1,5 +1,6 @@
 using MarketHub.BLL.Interfaces;
 using MarketHub.BLL.Services;
+using MarketHub.MVC.Infrastructure.Dev;
 
 namespace MarketHub.MVC.Infrastructure.Features;
 
@@ -14,6 +15,10 @@ public static class OrdersFeature
     public static IServiceCollection AddOrdersFeature(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<ICartService, CartService>();
+        services.AddScoped<ICheckoutService, CheckoutService>();
+        services.AddScoped<IOrderService, OrderService>();
+        services.AddScoped<IPaymentService, FakePaymentService>();
+        services.AddHostedService<PendingOrderCleanupService>();
         return services;
     }
 }

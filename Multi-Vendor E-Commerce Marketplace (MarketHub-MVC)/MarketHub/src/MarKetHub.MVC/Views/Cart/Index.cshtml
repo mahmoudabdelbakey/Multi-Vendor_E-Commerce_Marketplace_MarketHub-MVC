@@ -106,6 +106,17 @@ else
                     <p class="small text-muted mb-3">
                         Unavailable items are excluded. Checkout will be added in a later task.
                     </p>
+                    @if (!Model.HasUnavailable && Model.Total > 0)
+                    {
+                        <a class="btn btn-primary w-100 mb-2"
+                           asp-controller="Checkout" asp-action="Index">Proceed to checkout</a>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-primary w-100 mb-2" disabled>
+                            Resolve unavailable items to checkout
+                        </button>
+                    }
                     <a class="btn btn-outline-secondary w-100"
                        asp-controller="Home" asp-action="Index">
                         <i class="bi bi-arrow-left me-1"></i>Continue shopping
