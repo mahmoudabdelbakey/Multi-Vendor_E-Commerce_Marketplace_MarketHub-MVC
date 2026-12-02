@@ -32,15 +32,21 @@ public class ReviewsController : Controller
         var result = await _reviewService.AddAsync(
             customerId, productId, rating, comment, ct);
 
+        var detailsUrl = Url.Action("Details", "Catalog", new { id = productId }) ?? "/Products";
+
         if (!result.Success)
         {
-            TempData["ReviewError"] = result.Message;
-            return Redirect($"/Products/Details/{productId}#reviews");
+            TempData["Error"] = string.IsNullOrWhiteSpace(result.Message)
+                ? "Could not submit your review. Please try again."
+                : result.Message;
+
+            return Redirect(detailsUrl);
         }
 
-        TempData["ReviewSuccess"] = result.Message;
+        TempData["Success"] = string.IsNullOrWhiteSpace(result.Message)
+            ? "Your review has been submitted."
+            : result.Message;
 
-        var details = Url.Action("Details", "Catalog", new { id = productId }) ?? "/Products";
-        return Redirect(details + "#reviews");
+        return Redirect(detailsUrl);
     }
 }
