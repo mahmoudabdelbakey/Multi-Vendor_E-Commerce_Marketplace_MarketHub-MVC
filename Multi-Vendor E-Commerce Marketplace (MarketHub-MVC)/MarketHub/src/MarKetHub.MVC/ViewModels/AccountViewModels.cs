@@ -23,18 +23,23 @@ public class LoginViewModel
 /// </summary>
 public class RegisterViewModel
 {
-    [Required(ErrorMessage = "Please enter your full name."), StringLength(100, MinimumLength = 2), Display(Name = "Full name")]
+    [Required(ErrorMessage = "Please enter your full name."),
+     StringLength(100, MinimumLength = 2, ErrorMessage = "Full name must be between 2 and 100 characters."),
+     Display(Name = "Full name")]
     public string FullName { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "Please enter your email."), EmailAddress(ErrorMessage = "Please enter a valid email address."), StringLength(256)]
+    [Required(ErrorMessage = "Please enter your email."),
+     EmailAddress(ErrorMessage = "Please enter a valid email address."),
+     StringLength(256, ErrorMessage = "Email must not exceed 256 characters.")]
     public string Email { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "Please choose a password."), StringLength(100, MinimumLength = 8, ErrorMessage = "The password must be at least 8 characters."),
+    [Required(ErrorMessage = "Please choose a password."),
+     StringLength(100, MinimumLength = 8, ErrorMessage = "Password must be at least 8 characters."),
      DataType(DataType.Password)]
     public string Password { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "Please repeat the password."), DataType(DataType.Password),
-     Compare(nameof(Password), ErrorMessage = "The two passwords do not match."), Display(Name = "Confirm password")]
+    [Required(ErrorMessage = "Please confirm your password."), DataType(DataType.Password),
+     Compare(nameof(Password), ErrorMessage = "Passwords do not match."), Display(Name = "Confirm password")]
     public string ConfirmPassword { get; set; } = string.Empty;
 }
 
