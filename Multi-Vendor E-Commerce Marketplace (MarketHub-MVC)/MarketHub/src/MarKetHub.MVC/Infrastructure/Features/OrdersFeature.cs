@@ -18,6 +18,7 @@ public static class OrdersFeature
         services.AddScoped<ICheckoutService, CheckoutService>();
         services.AddScoped<IOrderService, OrderService>();
         services.AddScoped<IPaymentService, FakePaymentService>();
+        services.AddScoped<DevPaymentSimulator>(); // Development only (TASK-48 removes it together with FakePaymentService)
         services.AddHostedService<PendingOrderCleanupService>();
         return services;
     }

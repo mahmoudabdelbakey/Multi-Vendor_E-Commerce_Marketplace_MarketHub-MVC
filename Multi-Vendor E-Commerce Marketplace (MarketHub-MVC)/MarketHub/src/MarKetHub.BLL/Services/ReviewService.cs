@@ -101,6 +101,6 @@ public class ReviewService : IReviewService
                 "You have already reviewed this product.");
         }
 
-        return Result.Ok("Review added successfully.");
+        return Result.Ok("Review added.");
     }
 }

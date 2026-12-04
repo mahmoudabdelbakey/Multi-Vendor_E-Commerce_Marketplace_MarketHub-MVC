@@ -21,9 +21,9 @@ public sealed class FakePaymentService : IPaymentService
         ArgumentNullException.ThrowIfNull(request);
 
         var sessionId = $"cs_fake_{request.OrderId}_{Guid.NewGuid():N}";
-        var redirectUrl = string.IsNullOrWhiteSpace(request.SuccessUrl)
-            ? $"/Checkout/Success?orderId={request.OrderId}"
-            : request.SuccessUrl;
+        // Development only: the customer lands on a page with "Pay" / "Fail" buttons (DevPaymentController) instead of Stripe.
+        // That page does what the real webhook does, so the order can become Paid without Stripe.
+        var redirectUrl = $"/dev/pay/{request.OrderId}";
 
         _logger.LogInformation(
             "Fake payment session {SessionId} created for order {OrderId} ({OrderNumber}).",

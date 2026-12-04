@@ -82,7 +82,8 @@ public sealed class CheckoutService : ICheckoutService
                     c.Product.StockQuantity,
                     c.Product.IsActive,
                     c.Product.VendorProfileId,
-                    VendorStatus = c.Product.Vendor.Status
+                    VendorStatus = c.Product.Vendor.Status,
+                    VendorUserId = c.Product.Vendor.UserId
                 })
                 .ToListAsync(ct);
 
@@ -104,6 +105,12 @@ public sealed class CheckoutService : ICheckoutService
                 {
                     await tx.RollbackAsync(ct);
                     return Result<string>.Fail($"'{line.ProductName}' is no longer available. Please remove it from your cart.");
+                }
+
+                if (line.VendorUserId == customerId)
+                {
+                    await tx.RollbackAsync(ct);
+                    return Result<string>.Fail($"You can not buy your own product '{line.ProductName}'. Please remove it from your cart.");
                 }
 
                 if (line.VendorStatus != VendorStatus.Approved)

@@ -37,7 +37,7 @@ public class CommissionController : AdminControllerBase
         }
         else
         {
-            TempData["Success"] = "Commission rate updated successfully.";
+            TempData["Success"] = "Commission rate updated.";
         }
 
         return RedirectToAction(nameof(Index));

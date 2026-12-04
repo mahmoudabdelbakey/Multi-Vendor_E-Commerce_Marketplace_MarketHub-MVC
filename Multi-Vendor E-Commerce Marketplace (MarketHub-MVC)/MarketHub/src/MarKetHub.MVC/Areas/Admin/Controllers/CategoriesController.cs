@@ -104,7 +104,7 @@ public class CategoriesController : AdminControllerBase
             return View(model);
         }
 
-        TempData["Success"] = "Category saved.";
+        TempData["Success"] = "Category updated.";
         return RedirectToAction(nameof(Index));
     }
 }

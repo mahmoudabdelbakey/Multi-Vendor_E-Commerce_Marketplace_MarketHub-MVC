@@ -2,6 +2,7 @@ using MarketHub.BLL.Common;
 using MarketHub.BLL.Interfaces;
 using MarketHub.BLL.Models;
 using MarketHub.DAL.Data;
+using MarketHub.DAL.Entities;
 using MarKetHub.DAL.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -205,6 +206,10 @@ public sealed class OrderService : IOrderService
                     .ExecuteUpdateAsync(s => s.SetProperty(p => p.StockQuantity, p => p.StockQuantity + quantity), ct);
             }
 
+            // TASK-39: checkout empties the cart when the order is created, so a cancelled order must give the
+            // products back to the customer's cart (payment failed, customer cancelled, or the session expired).
+            await RestoreCartAsync(orderId, ct);
+
             if (tx is not null)
             {
                 await tx.CommitAsync(ct);
@@ -220,6 +225,54 @@ public sealed class OrderService : IOrderService
                 await tx.DisposeAsync();
             }
         }
+    }
+
+    /// <summary>Puts the items of a cancelled order back into the customer's cart (adds to an existing line, max 99).</summary>
+    private async Task RestoreCartAsync(int orderId, CancellationToken ct)
+    {
+        const int maxPerLine = 99;
+
+        var customerId = await _db.Orders.AsNoTracking()
+            .Where(o => o.Id == orderId)
+            .Select(o => o.CustomerId)
+            .FirstOrDefaultAsync(ct);
+
+        if (customerId is null)
+        {
+            return;
+        }
+
+        var lines = await _db.OrderItems.AsNoTracking()
+            .Where(i => i.OrderId == orderId)
+            .GroupBy(i => i.ProductId)
+            .Select(g => new { ProductId = g.Key, Quantity = g.Sum(i => i.Quantity) })
+            .ToListAsync(ct);
+
+        var productIds = lines.Select(l => l.ProductId).ToList();
+        var existing = await _db.CartItems
+            .Where(c => c.CustomerId == customerId && productIds.Contains(c.ProductId))
+            .ToListAsync(ct);
+
+        foreach (var line in lines)
+        {
+            var row = existing.FirstOrDefault(c => c.ProductId == line.ProductId);
+            if (row is null)
+            {
+                _db.CartItems.Add(new CartItem
+                {
+                    CustomerId = customerId,
+                    ProductId = line.ProductId,
+                    Quantity = Math.Min(line.Quantity, maxPerLine),
+                    AddedAt = DateTime.UtcNow
+                });
+            }
+            else
+            {
+                row.Quantity = Math.Min(row.Quantity + line.Quantity, maxPerLine);
+            }
+        }
+
+        await _db.SaveChangesAsync(ct);
     }
 
     // ------------------------------------------------------------------ TASK-45: vendor
@@ -419,15 +472,25 @@ public sealed class OrderService : IOrderService
         {
             if (!string.IsNullOrWhiteSpace(stale.OpenSessionId))
             {
+                // TASK-42: if the payment session can NOT be closed, the customer may be paying right now (or has paid and
+                // the webhook is late). Cancelling then would charge him for a cancelled order, so leave it for the next run.
                 try
                 {
-                    await _paymentService.ExpireSessionAsync(stale.OpenSessionId, ct);
+                    var expire = await _paymentService.ExpireSessionAsync(stale.OpenSessionId, ct);
+                    if (!expire.Success)
+                    {
+                        _logger.LogWarning(
+                            "Payment session {SessionId} of stale order {OrderId} could not be expired ({Message}). Order left untouched.",
+                            stale.OpenSessionId, stale.Id, expire.Message);
+                        continue;
+                    }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     _logger.LogWarning(ex,
-                        "Could not expire payment session {SessionId} for stale order {OrderId}. Proceeding with cleanup.",
+                        "Could not expire payment session {SessionId} for stale order {OrderId}. Order left untouched.",
                         stale.OpenSessionId, stale.Id);
+                    continue;
                 }
             }
 
@@ -440,7 +503,7 @@ public sealed class OrderService : IOrderService
         return expiredCount;
     }
 
-    
+
 
     private static IQueryable<OrderDetailsDto> ProjectOrderDetails(IQueryable<DAL.Entities.Order> query) =>
         query.Select(o => new OrderDetailsDto(

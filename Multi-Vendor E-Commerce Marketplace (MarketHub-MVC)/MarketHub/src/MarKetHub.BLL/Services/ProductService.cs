@@ -34,9 +34,9 @@ public class ProductService : IProductService
     private IQueryable<Product> OwnProducts(int vendorId) =>
         _db.Products.Where(p => p.VendorProfileId == vendorId);
 
- 
+
     // Read
-  
+
 
     public async Task<PagedResult<ProductManageDto>> ListAsync(
         int vendorId, string? search, int page, int pageSize, CancellationToken ct = default)
@@ -114,9 +114,9 @@ public class ProductService : IProductService
         return new ProductEditDto(product.Id, input, images);
     }
 
-   
+
     // Create / Update
-    
+
 
     public async Task<Result<int>> CreateAsync(
         int vendorId, ProductInput input, IReadOnlyList<UploadedFile> images, CancellationToken ct = default)
@@ -238,7 +238,7 @@ public class ProductService : IProductService
 
 
     // Small operations
-   
+
 
     public async Task<Result> SetActiveAsync(int vendorId, int productId, bool isActive, CancellationToken ct = default)
     {
@@ -270,10 +270,10 @@ public class ProductService : IProductService
         product.StockQuantity = newQuantity;
         product.UpdatedAt = DateTime.UtcNow;
 
-        return await SaveAsync("Stock updated.", ct);
+        return await SaveAsync($"Stock updated to {newQuantity:N0}.", ct);
     }
 
-   
+
     // Images (the Controller/UI part of image management is TASK-34)
 
 
@@ -333,9 +333,9 @@ public class ProductService : IProductService
         return await SaveAsync("Primary image changed.", ct);
     }
 
-  
+
     // Delete
-  
+
 
     public async Task<Result> DeleteAsync(int vendorId, int productId, CancellationToken ct = default)
     {
@@ -376,7 +376,7 @@ public class ProductService : IProductService
 
 
     // Helpers
-  
+
 
     private const string ConcurrencyMessage =
         "Someone else changed this product while you were working on it. Reload the page and try again.";
@@ -463,7 +463,10 @@ public class ProductService : IProductService
         return null;
     }
 
-    /// <summary>Saves the files and adds ProductImage rows. The first image of a product becomes its primary image.</summary>
+    /// <summary>
+    /// Saves the files and adds ProductImage rows. TASK-34: the FIRST new image becomes the main image of the product
+    /// (the vendor who uploads a picture expects to see it). The old images stay; "Make main" / "Delete" change that later.
+    /// </summary>
     private async Task AttachImagesAsync(
         Product product, IReadOnlyList<UploadedFile> files, List<string> savedFiles, CancellationToken ct)
     {
@@ -472,7 +475,7 @@ public class ProductService : IProductService
             return;
         }
 
-        var hasPrimary = product.Images.Any(i => i.IsPrimary);
+        var makePrimary = true;
         var sortOrder = product.Images.Count == 0 ? 0 : product.Images.Max(i => i.SortOrder) + 1;
 
         foreach (var file in files)
@@ -481,13 +484,21 @@ public class ProductService : IProductService
             var path = await _storage.SaveAsync(file.Content, extension, ct);
             savedFiles.Add(path);
 
+            if (makePrimary)
+            {
+                foreach (var old in product.Images)
+                {
+                    old.IsPrimary = false;
+                }
+            }
+
             product.Images.Add(new ProductImage
             {
                 ImagePath = path,
-                IsPrimary = !hasPrimary,
+                IsPrimary = makePrimary,
                 SortOrder = sortOrder++
             });
-            hasPrimary = true;
+            makePrimary = false;
         }
     }
 

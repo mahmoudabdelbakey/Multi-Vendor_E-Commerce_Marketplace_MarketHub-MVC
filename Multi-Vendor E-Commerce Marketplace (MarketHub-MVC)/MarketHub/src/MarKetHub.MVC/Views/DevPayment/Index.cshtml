@@ -1,0 +1,39 @@
+@model OrderDetailsDto
+@{
+    ViewData["Title"] = "Fake payment";
+}
+
+<div class="row justify-content-center">
+    <div class="col-lg-6">
+        <div class="alert alert-warning" role="alert">
+            <strong>Development only.</strong> This page replaces Stripe while the Fake payment is used.
+            "Pay" does what the Stripe webhook does (order Paid + commissions).
+        </div>
+
+        <div class="card shadow-sm">
+            <div class="card-body p-4">
+                <h1 class="h4 mb-3">Pay for order @Model.OrderNumber</h1>
+                <p class="d-flex justify-content-between mb-1"><span>Items</span><span>@Model.Items.Sum(i => i.Quantity)</span></p>
+                <p class="d-flex justify-content-between fs-5 mb-4"><strong>Total</strong><strong>@Money(Model.TotalAmount)</strong></p>
+
+                @if (Model.Status == OrderStatus.PendingPayment)
+                {
+                    <div class="d-flex flex-wrap gap-2">
+                        <form asp-controller="DevPayment" asp-action="Pay" asp-route-orderId="@Model.Id" method="post" data-once>
+                            <button type="submit" class="btn btn-success">Pay (simulate success)</button>
+                        </form>
+                        <form asp-controller="DevPayment" asp-action="Fail" asp-route-orderId="@Model.Id" method="post"
+                              data-confirm="Cancel the payment? The order is cancelled and the stock is released.">
+                            <button type="submit" class="btn btn-outline-danger">Fail / cancel payment</button>
+                        </form>
+                    </div>
+                }
+                else
+                {
+                    <div class="alert alert-secondary mb-3">This order is <strong>@Model.Status</strong>.</div>
+                    <a class="btn btn-primary" asp-controller="Orders" asp-action="Details" asp-route-id="@Model.Id">View order</a>
+                }
+            </div>
+        </div>
+    </div>
+</div>

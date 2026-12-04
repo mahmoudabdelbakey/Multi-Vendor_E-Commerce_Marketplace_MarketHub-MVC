@@ -53,11 +53,11 @@ else
                                         <h2 class="h5 fw-semibold mb-0">@item.ProductName</h2>
                                         <p class="text-muted small mb-0">@item.StoreName</p>
                                     </div>
-                                    <span class="fw-bold fs-5 text-dark">@item.LineTotal.ToString("C")</span>
+                                    <span class="fw-bold fs-5 text-dark">@Money(item.LineTotal)</span>
                                 </div>
 
                                 <div class="d-flex flex-wrap gap-3 text-muted small my-2">
-                                    <span>Unit price: <strong class="text-dark">@item.UnitPrice.ToString("C")</strong></span>
+                                    <span>Unit price: <strong class="text-dark">@Money(item.UnitPrice)</strong></span>
                                     <span>In stock: <strong class="text-dark">@item.StockQuantity</strong></span>
                                 </div>
 
@@ -101,10 +101,10 @@ else
                     <h2 class="h5 fw-bold mb-3">Summary</h2>
                     <div class="d-flex justify-content-between align-items-center py-2 border-top border-bottom mb-3">
                         <span class="text-muted">Purchasable total</span>
-                        <strong class="fs-5">@Model.Total.ToString("C")</strong>
+                        <strong class="fs-5">@Money(Model.Total)</strong>
                     </div>
                     <p class="small text-muted mb-3">
-                        Unavailable items are excluded. Checkout will be added in a later task.
+                        Unavailable items are excluded. Final prices and stock are verified at checkout.
                     </p>
                     @if (!Model.HasUnavailable && Model.Total > 0)
                     {

@@ -97,7 +97,7 @@
             </div>
 
             <h2 class="text-primary fw-bold mb-3">
-                $@Model.Price.ToString("N2")
+                @Money(Model.Price)
             </h2>
 
             <div class="mb-4">
@@ -128,11 +128,6 @@
             <div class="mb-2 small">
                 <span class="text-muted">Sold by:</span>
                 <strong class="ms-1">@Model.StoreName</strong>
-            </div>
-
-            <div class="mb-4 small">
-                <span class="text-muted">Category:</span>
-                <strong class="ms-1">@Model.CategoryName</strong>
             </div>
 
             @if (Model.StockQuantity > 0)
@@ -199,26 +194,19 @@
         </div>
     </div>
 
-    <!-- Review Messages -->
-    @if (TempData["ReviewSuccess"] != null)
-    {
-        <div class="alert alert-success">
-            <i class="bi bi-check-circle-fill me-2"></i>@TempData["ReviewSuccess"]
-        </div>
-    }
-
-    @if (TempData["ReviewError"] != null)
-    {
-        <div class="alert alert-danger">
-            <i class="bi bi-exclamation-triangle-fill me-2"></i>@TempData["ReviewError"]
-        </div>
-    }
+    @* Success / error messages of a review come from the layout (TempData Success / Error). *@
 
     <!-- Add Review Form -->
     <div class="bg-light rounded-4 p-3 p-sm-4 mb-4">
         <h4 class="h5 fw-semibold mb-3">Write a Review</h4>
 
-        @if (User.Identity?.IsAuthenticated == true)
+        @if (User.Identity?.IsAuthenticated == true && ViewBag.CanReview != true)
+        {
+            <p class="text-muted mb-0">
+                You can review this product after it has been delivered to you. Each product can be reviewed once.
+            </p>
+        }
+        else if (User.Identity?.IsAuthenticated == true)
         {
             <form asp-controller="Reviews"
                   asp-action="Add"
