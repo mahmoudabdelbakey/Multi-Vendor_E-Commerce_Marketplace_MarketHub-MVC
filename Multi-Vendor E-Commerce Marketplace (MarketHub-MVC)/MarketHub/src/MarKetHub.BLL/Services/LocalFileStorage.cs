@@ -2,7 +2,10 @@ using MarketHub.BLL.Interfaces;
 
 namespace MarketHub.BLL.Services;
 
-
+/// <summary>
+/// Settings of <see cref="LocalFileStorage"/>. The MVC project fills <see cref="WebRootPath"/> from IWebHostEnvironment,
+/// so the BLL does not need any ASP.NET reference.
+/// </summary>
 public class FileStorageOptions
 {
     /// <summary>Absolute path of the wwwroot folder.</summary>
@@ -12,13 +15,29 @@ public class FileStorageOptions
     public string SubFolder { get; set; } = "uploads/products";
 
     /// <summary>Largest accepted file. Enforced while copying, because a declared length can not be trusted.</summary>
-    public long MaxFileBytes { get; set; } = 2 * 1024 * 1024; 
+    public long MaxFileBytes { get; set; } = 2 * 1024 * 1024; // 2 MB
 
     /// <summary>The only extensions that can be written. Keep in sync with ProductService.</summary>
     public static readonly string[] AllowedExtensions = { ".jpg", ".jpeg", ".png", ".webp" };
 }
 
-
+/// <summary>
+/// TASK-18 - local disk implementation of <see cref="IFileStorage"/> (contract frozen in TASK-03).
+///
+/// Contract:
+///  - SaveAsync returns the path RELATIVE to wwwroot with forward slashes and no leading slash,
+///    e.g. "uploads/products/3f2a...c1.jpg". A view builds the URL with "/" + path (or Url.Content("~/" + path)).
+///  - Expected user errors (wrong type, too big, empty) are thrown as <see cref="InvalidOperationException"/>;
+///    ProductService catches exactly that type and turns it into Result.Fail(message).
+///  - The user's original file name is never used, so nobody can choose the path or the extension that is written.
+///
+/// TASK-58 (upload hardening): the real content is checked, not only the name the browser sent.
+///  - The first bytes of the file (magic bytes) must be a JPEG, a PNG or a WEBP, and must match the declared extension.
+///    A "virus.exe" or "page.html" renamed to "photo.jpg" is refused.
+///  - The extension that is written comes from the DETECTED type (.jpg / .png / .webp), never from the user's file name.
+///  - The size limit is enforced while copying; the file name is a random GUID; files go to wwwroot/uploads/products,
+///    a folder that only holds images (ASP.NET Core serves it as static files and never runs anything from it).
+/// </summary>
 public class LocalFileStorage : IFileStorage
 {
     private readonly FileStorageOptions _options;
@@ -60,12 +79,27 @@ public class LocalFileStorage : IFileStorage
         extension = NormalizeExtension(extension);
         if (!FileStorageOptions.AllowedExtensions.Contains(extension))
         {
-            throw new InvalidOperationException("Only JPG, PNG or WEBP images are allowed.");
+            throw new InvalidOperationException(NotAnImage);
+        }
+
+        // TASK-58: look at the real content BEFORE anything is written to the disk.
+        var header = new byte[HeaderLength];
+        var headerLength = await ReadHeaderAsync(content, header, ct);
+        if (headerLength == 0)
+        {
+            throw new InvalidOperationException("The image file is empty.");
+        }
+
+        var kind = DetectKind(header.AsSpan(0, headerLength));
+        if (kind == ImageKind.Unknown || !ExtensionMatches(kind, extension))
+        {
+            throw new InvalidOperationException(NotAnImage);
         }
 
         Directory.CreateDirectory(_folder);
 
-        var fileName = Guid.NewGuid().ToString("N") + extension;
+        // The extension comes from what the file REALLY is, not from what the user called it.
+        var fileName = Guid.NewGuid().ToString("N") + CanonicalExtension(kind);
         var fullPath = Path.Combine(_folder, fileName);
 
         try
@@ -73,8 +107,10 @@ public class LocalFileStorage : IFileStorage
             await using (var target = new FileStream(
                 fullPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 81920, useAsync: true))
             {
+                await target.WriteAsync(header.AsMemory(0, headerLength), ct);
+                long total = headerLength;
+
                 var buffer = new byte[81920];
-                long total = 0;
                 int read;
 
                 while ((read = await content.ReadAsync(buffer.AsMemory(), ct)) > 0)
@@ -87,11 +123,6 @@ public class LocalFileStorage : IFileStorage
                     }
 
                     await target.WriteAsync(buffer.AsMemory(0, read), ct);
-                }
-
-                if (total == 0)
-                {
-                    throw new InvalidOperationException("The image file is empty.");
                 }
             }
         }
@@ -133,7 +164,76 @@ public class LocalFileStorage : IFileStorage
         TryDelete(fullPath);
     }
 
-    // helpers
+    // ------------------------------------------------------------------ real file type (TASK-58)
+
+    private const string NotAnImage = "The file is not a valid JPG, PNG or WEBP image.";
+
+    /// <summary>12 bytes are enough for every signature below (WEBP needs 12).</summary>
+    private const int HeaderLength = 12;
+
+    private enum ImageKind { Unknown, Jpeg, Png, Webp }
+
+    private static async Task<int> ReadHeaderAsync(Stream content, byte[] header, CancellationToken ct)
+    {
+        var filled = 0;
+        while (filled < header.Length)
+        {
+            var read = await content.ReadAsync(header.AsMemory(filled), ct);
+            if (read == 0)
+            {
+                break; // the file is shorter than the header buffer
+            }
+
+            filled += read;
+        }
+
+        return filled;
+    }
+
+    /// <summary>
+    /// JPEG: FF D8 FF. PNG: 89 50 4E 47 0D 0A 1A 0A. WEBP: "RIFF", 4 size bytes, "WEBP".
+    /// </summary>
+    private static ImageKind DetectKind(ReadOnlySpan<byte> h)
+    {
+        if (h.Length >= 3 && h[0] == 0xFF && h[1] == 0xD8 && h[2] == 0xFF)
+        {
+            return ImageKind.Jpeg;
+        }
+
+        if (h.Length >= 8 && h[0] == 0x89 && h[1] == 0x50 && h[2] == 0x4E && h[3] == 0x47 &&
+            h[4] == 0x0D && h[5] == 0x0A && h[6] == 0x1A && h[7] == 0x0A)
+        {
+            return ImageKind.Png;
+        }
+
+        if (h.Length >= 12 &&
+            h[0] == (byte)'R' && h[1] == (byte)'I' && h[2] == (byte)'F' && h[3] == (byte)'F' &&
+            h[8] == (byte)'W' && h[9] == (byte)'E' && h[10] == (byte)'B' && h[11] == (byte)'P')
+        {
+            return ImageKind.Webp;
+        }
+
+        return ImageKind.Unknown;
+    }
+
+    /// <summary>"photo.png" that really is a JPEG is refused: the name and the content must agree.</summary>
+    private static bool ExtensionMatches(ImageKind kind, string extension) => kind switch
+    {
+        ImageKind.Jpeg => extension is ".jpg" or ".jpeg",
+        ImageKind.Png => extension == ".png",
+        ImageKind.Webp => extension == ".webp",
+        _ => false
+    };
+
+    private static string CanonicalExtension(ImageKind kind) => kind switch
+    {
+        ImageKind.Jpeg => ".jpg",
+        ImageKind.Png => ".png",
+        ImageKind.Webp => ".webp",
+        _ => throw new InvalidOperationException(NotAnImage)
+    };
+
+    // ------------------------------------------------------------------ helpers
 
     private static string NormalizeExtension(string? extension)
     {
