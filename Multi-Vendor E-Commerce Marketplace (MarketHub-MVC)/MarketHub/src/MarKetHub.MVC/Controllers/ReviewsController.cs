@@ -1,11 +1,13 @@
 ﻿using MarketHub.BLL.Interfaces;
+using MarketHub.DAL.Constants;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 
 namespace MarketHub.MVC.Controllers;
 
-[Authorize]
+// TASK-52: only customers write reviews (the service also checks that this customer bought the product).
+[Authorize(Roles = Roles.Customer)]
 [Route("Reviews")]
 public class ReviewsController : Controller
 {

@@ -59,12 +59,9 @@ public static class IdentityFeature
         services.AddAuthorizationBuilder()
             // "Closed by default": every endpoint needs a login unless it says [AllowAnonymous].
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
-            // PRELIMINARY (week 1): role check only, so C and E can protect their areas from day one.
-            // Week 2 (TASK-30) replaces it with a requirement that asks the database "is the vendor Approved right now?".
-            // TASK-30: the role in the cookie is not enough. ApprovedVendorHandler asks the database on EVERY request
-            // "is this vendor Approved right now?", so a suspended vendor is locked out immediately.
-            .AddPolicy(PolicyNames.ApprovedVendor, p => p.RequireAuthenticatedUser()
-                .AddRequirements(new ApprovedVendorRequirement()))
+            // TASK-30 / TASK-52: the role in the cookie is not enough. ApprovedVendorHandler asks the database on every
+            // request "is this vendor Approved right now?", so a suspended vendor is locked out on the very next click.
+            .AddPolicy(PolicyNames.ApprovedVendor, p => p.RequireAuthenticatedUser().AddRequirements(new ApprovedVendorRequirement()))
             .AddPolicy(PolicyNames.SuperAdminOnly, p => p.RequireAuthenticatedUser().RequireRole(Roles.SuperAdmin));
 
         // ------------------------------------------------------------ TASK-12

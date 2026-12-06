@@ -1,5 +1,6 @@
 using MarketHub.DAL;
 using MarketHub.DAL.Data;
+using MarketHub.MVC.Infrastructure;
 using MarketHub.MVC.Infrastructure.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -8,8 +9,11 @@ var builder = WebApplication.CreateBuilder(args);
 
 // ---------------------------------------------------------------- configuration
 // Secrets (connection string, admin password, Stripe keys) come from user-secrets / environment variables, never from code.
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-    ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
+// TASK-53: stop here, with a clear message, if a required secret is missing (see StartupConfigurationCheck).
+var configCheck = StartupConfigurationCheck.Validate(builder.Configuration, builder.Environment);
+StartupConfigurationCheck.ThrowIfInvalid(configCheck);
+
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")!;
 
 builder.Services.Configure<SeedOptions>(builder.Configuration.GetSection("Seed"));
 
@@ -43,6 +47,11 @@ builder.Services.AddAntiforgery(options =>
 });
 
 var app = builder.Build();
+
+foreach (var warning in configCheck.Warnings)
+{
+    app.Logger.LogWarning("Configuration: {Warning}", warning);
+}
 
 // ---------------------------------------------------------------- pipeline (the ORDER matters)
 if (!app.Environment.IsDevelopment())
