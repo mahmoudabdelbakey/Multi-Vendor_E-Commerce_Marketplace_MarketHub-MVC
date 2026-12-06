@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using MarketHub.BLL.Interfaces;
 
 namespace MarketHub.BLL.Services;
@@ -37,6 +38,9 @@ public class FileStorageOptions
 ///  - The extension that is written comes from the DETECTED type (.jpg / .png / .webp), never from the user's file name.
 ///  - The size limit is enforced while copying; the file name is a random GUID; files go to wwwroot/uploads/products,
 ///    a folder that only holds images (ASP.NET Core serves it as static files and never runs anything from it).
+///
+/// TASK-59 (corrupt image): a file with a good header but a missing end (cut upload, damaged copy) is refused too.
+///  - JPEG must contain the end marker FF D9, PNG must end with its IEND chunk, WEBP must have the length it announces.
 /// </summary>
 public class LocalFileStorage : IFileStorage
 {
@@ -98,6 +102,11 @@ public class LocalFileStorage : IFileStorage
 
         Directory.CreateDirectory(_folder);
 
+        // TASK-59: the last bytes of the file are remembered while copying, to see that the file is complete.
+        var tail = new byte[TailLength];
+        var tailCount = 0;
+        UpdateTail(tail, ref tailCount, header, headerLength);
+
         // The extension comes from what the file REALLY is, not from what the user called it.
         var fileName = Guid.NewGuid().ToString("N") + CanonicalExtension(kind);
         var fullPath = Path.Combine(_folder, fileName);
@@ -123,6 +132,12 @@ public class LocalFileStorage : IFileStorage
                     }
 
                     await target.WriteAsync(buffer.AsMemory(0, read), ct);
+                    UpdateTail(tail, ref tailCount, buffer, read);
+                }
+
+                if (!LooksComplete(kind, header, tail.AsSpan(0, tailCount), total))
+                {
+                    throw new InvalidOperationException(DamagedImage);
                 }
             }
         }
@@ -232,6 +247,72 @@ public class LocalFileStorage : IFileStorage
         ImageKind.Webp => ".webp",
         _ => throw new InvalidOperationException(NotAnImage)
     };
+
+    // ------------------------------------------------------------------ damaged files (TASK-59)
+
+    private const string DamagedImage = "The image file looks damaged or incomplete. Please choose another file.";
+
+    /// <summary>How many of the last bytes are kept to look for the end of the file.</summary>
+    private const int TailLength = 1024;
+
+    private static readonly byte[] PngEnd = { 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82 }; // "IEND" + its CRC
+
+    /// <summary>Keeps the last <see cref="TailLength"/> bytes seen so far in <paramref name="tail"/>.</summary>
+    private static void UpdateTail(byte[] tail, ref int tailCount, byte[] data, int count)
+    {
+        if (count >= tail.Length)
+        {
+            Buffer.BlockCopy(data, count - tail.Length, tail, 0, tail.Length);
+            tailCount = tail.Length;
+            return;
+        }
+
+        var keep = Math.Min(tailCount, tail.Length - count);
+        Buffer.BlockCopy(tail, tailCount - keep, tail, 0, keep); // move the old end to the front (overlap is handled)
+        Buffer.BlockCopy(data, 0, tail, keep, count);
+        tailCount = keep + count;
+    }
+
+    /// <summary>
+    /// Cheap completeness check, no image library needed.
+    /// JPEG: the end marker FF D9 can only appear at the real end of the picture data (inside it FF is always followed by 00).
+    /// PNG: the last chunk is always IEND. WEBP: the RIFF header announces the size of the rest of the file.
+    /// </summary>
+    private static bool LooksComplete(ImageKind kind, ReadOnlySpan<byte> header, ReadOnlySpan<byte> tail, long total)
+    {
+        switch (kind)
+        {
+            case ImageKind.Jpeg:
+                for (var i = 0; i + 1 < tail.Length; i++)
+                {
+                    if (tail[i] == 0xFF && tail[i + 1] == 0xD9)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+
+            case ImageKind.Png:
+                for (var i = 0; i + PngEnd.Length <= tail.Length; i++)
+                {
+                    if (tail.Slice(i, PngEnd.Length).SequenceEqual(PngEnd))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+
+            case ImageKind.Webp:
+                // Bytes 4-7 = size of everything after them. A cut file is shorter than that.
+                var announced = BinaryPrimitives.ReadUInt32LittleEndian(header.Slice(4, 4));
+                return announced >= 4 && total >= announced + 8L;
+
+            default:
+                return false;
+        }
+    }
 
     // ------------------------------------------------------------------ helpers
 
