@@ -19,6 +19,8 @@ public class CategoryService : ICategoryService
     public async Task<IReadOnlyList<CategoryDto>> ListAsync(CancellationToken ct = default)
     {
         var categories = await _db.Categories
+            .AsNoTracking()
+            .OrderBy(c => c.Name)
             .Select(c => new CategoryDto(
                 c.Id,
                 c.Name,
@@ -33,6 +35,7 @@ public class CategoryService : ICategoryService
     public async Task<CategoryDto?> GetAsync(int id, CancellationToken ct = default)
     {
         var category = await _db.Categories
+            .AsNoTracking()
             .Where(c => c.Id == id)
             .Select(c => new CategoryDto(
                 c.Id,
@@ -134,9 +137,11 @@ public class CategoryService : ICategoryService
         var slug = sb.ToString().Trim('-');
         return slug.Length > MaxSlugLength ? slug[..MaxSlugLength].Trim('-') : slug;
     }
+
     public async Task<int> CountActiveProductsAsync(int categoryId, CancellationToken ct = default)
     {
         return await _db.Products
+            .AsNoTracking()
             .CountAsync(p => p.CategoryId == categoryId && p.IsActive, ct);
     }
 }
