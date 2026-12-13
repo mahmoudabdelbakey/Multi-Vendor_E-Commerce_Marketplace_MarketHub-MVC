@@ -14,15 +14,18 @@ public sealed class CheckoutController : AppControllerBase
     private readonly ICartService _cartService;
     private readonly ICheckoutService _checkoutService;
     private readonly IOrderService _orderService;
+    private readonly IConfiguration _configuration;
 
     public CheckoutController(
         ICartService cartService,
         ICheckoutService checkoutService,
-        IOrderService orderService)
+        IOrderService orderService,
+        IConfiguration configuration)
     {
         _cartService = cartService;
         _checkoutService = checkoutService;
         _orderService = orderService;
+        _configuration = configuration;
     }
 
     [HttpGet]
@@ -60,10 +63,8 @@ public sealed class CheckoutController : AppControllerBase
             return View(model);
         }
 
-        var successBase = Url.Action(nameof(Success), "Checkout", null, Request.Scheme)
-            ?? "/Checkout/Success";
-        var cancelBase = Url.Action(nameof(Cancel), "Checkout", null, Request.Scheme)
-            ?? "/Checkout/Cancel";
+        var successBase = BuildReturnUrl(nameof(Success));
+        var cancelBase = BuildReturnUrl(nameof(Cancel));
 
         var successUrl = $"{successBase}?orderId={{ORDER_ID}}";
         var cancelUrl = $"{cancelBase}?orderId={{ORDER_ID}}";
@@ -98,6 +99,24 @@ public sealed class CheckoutController : AppControllerBase
         }
 
         return Redirect(result.Value);
+    }
+
+    private string BuildReturnUrl(string action)
+    {
+        var path = Url.Action(action, "Checkout") ?? $"/Checkout/{action}";
+        var publicBaseUrl = _configuration["App:PublicBaseUrl"];
+
+        if (Uri.TryCreate(publicBaseUrl, UriKind.Absolute, out var configuredBase)
+            && (configuredBase.Scheme == Uri.UriSchemeHttps || configuredBase.Scheme == Uri.UriSchemeHttp)
+            && !string.IsNullOrWhiteSpace(configuredBase.Host))
+        {
+            var baseWithTrailingSlash = new Uri(configuredBase.AbsoluteUri.TrimEnd('/') + "/", UriKind.Absolute);
+            return new Uri(baseWithTrailingSlash, path.TrimStart('/')).AbsoluteUri;
+        }
+
+        // Development fallback; production requires App:PublicBaseUrl for proxy-safe absolute links.
+        return Url.Action(action, "Checkout", null, Request.Scheme)
+            ?? $"{Request.Scheme}://{Request.Host}{path}";
     }
 
     [HttpGet]

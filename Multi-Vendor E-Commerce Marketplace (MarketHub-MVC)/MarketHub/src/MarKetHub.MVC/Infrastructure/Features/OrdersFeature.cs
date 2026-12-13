@@ -1,4 +1,5 @@
 using MarketHub.BLL.Interfaces;
+using MarketHub.BLL.Options;
 using MarketHub.BLL.Services;
 using MarketHub.MVC.Infrastructure.Dev;
 
@@ -17,7 +18,8 @@ public static class OrdersFeature
         services.AddScoped<ICartService, CartService>();
         services.AddScoped<ICheckoutService, CheckoutService>();
         services.AddScoped<IOrderService, OrderService>();
-        services.AddScoped<IPaymentService, FakePaymentService>();
+        services.Configure<StripeOptions>(configuration.GetSection(StripeOptions.SectionName));
+        services.AddScoped<IPaymentService, StripePaymentService>();
         services.AddScoped<DevPaymentSimulator>(); // Development only (TASK-48 removes it together with FakePaymentService)
         services.AddHostedService<PendingOrderCleanupService>();
         return services;
