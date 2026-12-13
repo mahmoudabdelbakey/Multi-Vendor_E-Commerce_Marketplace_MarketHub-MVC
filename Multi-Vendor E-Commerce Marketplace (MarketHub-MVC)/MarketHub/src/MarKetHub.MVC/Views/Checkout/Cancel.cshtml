@@ -15,14 +15,27 @@
 
         @if (Model.Status == OrderStatus.PendingPayment)
         {
-            <div class="alert alert-warning mb-0" role="alert">
-                Your order is still <strong>PendingPayment</strong>. You can review or cancel it from your order details page, or wait for automatic expiration if abandoned.
+            <div class="alert alert-warning mb-3" role="alert">
+                No payment was taken. Your order <strong>@Model.OrderNumber</strong> is still waiting and its items are reserved for you
+                for a limited time.
             </div>
+
+            <div class="d-flex flex-wrap gap-2">
+                <form asp-controller="Orders" asp-action="Cancel" asp-route-id="@Model.Id" method="post"
+                      data-confirm="Cancel order @Model.OrderNumber and put its items back in your cart?">
+                    <button type="submit" class="btn btn-danger">Cancel order and return items to my cart</button>
+                </form>
+                <a class="btn btn-outline-secondary" asp-controller="Orders" asp-action="Details" asp-route-id="@Model.Id">View order details</a>
+            </div>
+            <p class="small text-muted mt-3 mb-0">
+                If you do nothing, the order is cancelled automatically when the payment window ends and the items go back to your cart.
+                To pay, cancel this order and check out again.
+            </p>
         }
         else if (Model.Status == OrderStatus.Cancelled)
         {
             <div class="alert alert-secondary mb-0" role="alert">
-                This order has been cancelled and any reserved stock has been released.
+                This order has been cancelled. The reserved stock was released and the items are back in your cart.
             </div>
         }
         else
@@ -35,7 +48,7 @@
 </div>
 
 <div class="d-flex flex-wrap gap-2">
-    <a class="btn btn-primary" asp-controller="Orders" asp-action="Details" asp-route-id="@Model.Id">View order details</a>
+    <a class="btn btn-primary" asp-controller="Cart" asp-action="Index">Go to cart</a>
     <a class="btn btn-outline-secondary" asp-controller="Orders" asp-action="Index">My orders</a>
-    <a class="btn btn-outline-secondary" asp-controller="Cart" asp-action="Index">Return to cart</a>
+    <a class="btn btn-outline-secondary" asp-controller="Home" asp-action="Index">Continue shopping</a>
 </div>
