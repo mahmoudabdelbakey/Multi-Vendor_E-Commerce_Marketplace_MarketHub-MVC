@@ -69,9 +69,16 @@ public static class StartupConfigurationCheck
                 warnings.Add("AllowedHosts is '*'. Set it to your real host name, for example \"AllowedHosts\": \"shop.example.com\".");
             }
 
-            if (string.IsNullOrWhiteSpace(config["App:PublicBaseUrl"]))
+            var publicBaseUrl = config["App:PublicBaseUrl"];
+            if (string.IsNullOrWhiteSpace(publicBaseUrl))
             {
-                warnings.Add("App:PublicBaseUrl is not set (https://your-host). Stripe return links may point to the wrong address.");
+                errors.Add("App:PublicBaseUrl is not set. Configure the public HTTPS origin used for Stripe return links.");
+            }
+            else if (!Uri.TryCreate(publicBaseUrl, UriKind.Absolute, out var publicUri)
+                     || publicUri.Scheme != Uri.UriSchemeHttps
+                     || string.IsNullOrWhiteSpace(publicUri.Host))
+            {
+                errors.Add("App:PublicBaseUrl must be an absolute HTTPS URL in Production.");
             }
         }
 
