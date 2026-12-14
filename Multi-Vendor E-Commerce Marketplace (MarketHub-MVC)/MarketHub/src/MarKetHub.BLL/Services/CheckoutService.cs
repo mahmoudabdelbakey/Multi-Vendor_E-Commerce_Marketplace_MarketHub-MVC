@@ -20,6 +20,19 @@ public sealed class CheckoutService : ICheckoutService
     private const int MaxQuantityPerLine = 99;
     private const string DefaultCurrency = "USD";
 
+    // TASK-51: one clear sentence per situation instead of a generic error. None of them shows a technical detail.
+    private const string PaymentUnavailableMessage =
+        "We could not reach the payment provider, so no payment was taken and your order was not placed. " +
+        "Your items are back in your cart. Please try again in a few minutes.";
+    private const string PaymentNotConfiguredMessage =
+        "Online payment is not available on this site right now. No payment was taken and your items are back in your cart.";
+    private const string PaymentUnavailableNotReleasedMessage =
+        "We could not reach the payment provider and could not cancel your order automatically. No payment was taken. " +
+        "Your reserved items are released shortly, or you can cancel the order yourself from My orders.";
+    private const string SessionNotSavedMessage =
+        "We could not finalize your payment session, so no payment was taken and your order was not placed. " +
+        "Your items are back in your cart. Please try again.";
+
     private readonly ApplicationDbContext _db;
     private readonly IPaymentService _paymentService;
     private readonly IOrderService _orderService;
@@ -237,8 +250,17 @@ public sealed class CheckoutService : ICheckoutService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to create payment session for order {OrderId} ({OrderNumber}).", order.Id, order.OrderNumber);
-            await MarkPaymentFailedAndReleaseOrderAsync(order.Id, payment.Id, "Payment session creation failed.");
-            return Result<string>.Fail("We could not start the payment session right now. Your order was cancelled and no stock was held. Please try again.");
+            // The order, the reserved stock and the cart are put back FIRST. Only then the customer is told what happened.
+            var released = await MarkPaymentFailedAndReleaseOrderAsync(
+                order.Id, payment.Id, $"Payment session creation failed ({ex.GetType().Name}).");
+
+            if (!released)
+            {
+                return Result<string>.Fail(PaymentUnavailableNotReleasedMessage);
+            }
+
+            // A missing Stripe key is a setup problem of the site, not a network problem: say so (the log has the detail).
+            return Result<string>.Fail(IsNotConfigured(ex) ? PaymentNotConfiguredMessage : PaymentUnavailableMessage);
         }
 
         try
@@ -251,12 +273,16 @@ public sealed class CheckoutService : ICheckoutService
         {
             _logger.LogError(ex, "Created payment session {SessionId} for order {OrderId}, but failed to persist the session id.", session.SessionId, order.Id);
             await TryExpireSessionAsync(session.SessionId);
-            await MarkPaymentFailedAndReleaseOrderAsync(order.Id, payment.Id, "Failed to save payment session.");
-            return Result<string>.Fail("We could not finalize your payment session. Your order was cancelled. Please try again.");
+            var released = await MarkPaymentFailedAndReleaseOrderAsync(order.Id, payment.Id, "Failed to save payment session.");
+            return Result<string>.Fail(released ? SessionNotSavedMessage : PaymentUnavailableNotReleasedMessage);
         }
     }
 
-    private async Task MarkPaymentFailedAndReleaseOrderAsync(int orderId, int paymentId, string reason)
+    /// <summary>
+    /// Marks the payment Failed, cancels the order, gives the stock and the cart items back.
+    /// Returns false when that did not work (the cleanup job expires the order later), so the message to the customer is honest.
+    /// </summary>
+    private async Task<bool> MarkPaymentFailedAndReleaseOrderAsync(int orderId, int paymentId, string reason)
     {
         try
         {
@@ -271,13 +297,19 @@ public sealed class CheckoutService : ICheckoutService
                     .SetProperty(p => p.FailureMessage, _ => message)
                     .SetProperty(p => p.CompletedAt, _ => now), CancellationToken.None);
 
+            // false only means "it was not PendingPayment any more" (somebody else already cancelled it): nothing left to release.
             await _orderService.CancelAndReleaseStockAsync(orderId, reason, CancellationToken.None);
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to roll back order {OrderId} after payment session failure. Cleanup job will expire it.", orderId);
+            return false;
         }
     }
+
+    private static bool IsNotConfigured(Exception ex) =>
+        ex is InvalidOperationException && ex.Message.Contains("not configured", StringComparison.OrdinalIgnoreCase);
 
     private async Task TryExpireSessionAsync(string sessionId)
     {

@@ -1,6 +1,7 @@
 using MarketHub.BLL.Interfaces;
 using MarketHub.BLL.Models;
 using MarketHub.DAL.Constants;
+using MarKetHub.DAL.Enums;
 using MarketHub.MVC.ViewModels;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -120,6 +121,7 @@ public sealed class CheckoutController : AppControllerBase
     }
 
     [HttpGet]
+    [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)] // always show the CURRENT state
     public async Task<IActionResult> Success(int orderId, CancellationToken ct)
     {
         if (orderId <= 0)
@@ -136,7 +138,35 @@ public sealed class CheckoutController : AppControllerBase
         return View(order);
     }
 
+    /// <summary>
+    /// TASK-50. The Success page calls this every few seconds while the payment is not confirmed yet.
+    /// Stripe sends the customer back BEFORE its webhook always arrives, so "PendingPayment" right after paying is normal.
+    /// Only the owner of the order gets an answer (other customers get 404, like everywhere else).
+    /// </summary>
     [HttpGet]
+    [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
+    public async Task<IActionResult> Status(int orderId, CancellationToken ct)
+    {
+        if (orderId <= 0)
+        {
+            return NotFound();
+        }
+
+        var order = await _orderService.GetForCustomerAsync(CurrentUserId, orderId, ct);
+        if (order is null)
+        {
+            return NotFound();
+        }
+
+        return Json(new
+        {
+            status = order.Status.ToString(),
+            settled = order.Status != OrderStatus.PendingPayment
+        });
+    }
+
+    [HttpGet]
+    [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
     public async Task<IActionResult> Cancel(int orderId, CancellationToken ct)
     {
         if (orderId <= 0)
