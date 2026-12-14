@@ -7,7 +7,7 @@
         @if (string.IsNullOrWhiteSpace(Model.ImagePath))
         {
             <div class="text-secondary text-center">
-                <div class="fs-1">&#128247;</div>
+                <div class="fs-1" aria-hidden="true">&#128247;</div>
                 <span>No image available</span>
             </div>
         }
@@ -15,6 +15,8 @@
         {
             <img src="@Url.Content("~/" + Model.ImagePath.TrimStart('/'))"
                  alt="@Model.Name"
+                 loading="lazy"
+                 decoding="async"
                  class="w-100 h-100"
                  style="object-fit: cover;" />
         }
