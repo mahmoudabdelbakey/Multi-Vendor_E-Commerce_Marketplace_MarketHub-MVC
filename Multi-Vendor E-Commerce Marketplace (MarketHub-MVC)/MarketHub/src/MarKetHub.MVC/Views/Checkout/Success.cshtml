@@ -1,28 +1,61 @@
 @model OrderDetailsDto
 @{
-    ViewData["Title"] = "Checkout complete";
+    var waiting = Model.Status == OrderStatus.PendingPayment;
+    var paid = Model.Status == OrderStatus.Paid || Model.Status == OrderStatus.Completed;
+    ViewData["Title"] = paid ? "Checkout complete" : waiting ? "Confirming your payment" : "Order not paid";
+}
+
+@section Head {
+    @if (waiting)
+    {
+        @* No JavaScript? The page reloads itself every 5 seconds instead. *@
+        <noscript><meta http-equiv="refresh" content="5" /></noscript>
+    }
 }
 
 <div class="card border-0 shadow-sm mb-4">
     <div class="card-body p-4">
         <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
             <div>
-                <h1 class="h3 mb-1">Thank you for your order</h1>
+                @if (paid)
+                {
+                    <h1 class="h3 mb-1">Thank you for your order</h1>
+                }
+                else if (waiting)
+                {
+                    <h1 class="h3 mb-1">Confirming your payment</h1>
+                }
+                else
+                {
+                    <h1 class="h3 mb-1">This order was not paid</h1>
+                }
                 <p class="text-muted mb-0">Order <strong>@Model.OrderNumber</strong> placed on @DateText(Model.CreatedAt)</p>
             </div>
             <span class="badge @OrderBadge(Model.Status) fs-6">@Model.Status</span>
         </div>
 
-        @if (Model.Status == OrderStatus.Paid || Model.Status == OrderStatus.Completed)
+        @if (paid)
         {
             <div class="alert alert-success mb-0" role="alert">
                 Payment confirmed on @DateText(Model.PaidAt). Your vendors can now begin fulfilling your items.
             </div>
         }
-        else if (Model.Status == OrderStatus.PendingPayment)
+        else if (waiting)
         {
-            <div class="alert alert-info mb-0" role="alert">
-                Your order is created and stock is reserved. Payment status updates automatically once confirmation arrives from the payment provider.
+            <div id="payment-wait" class="alert alert-info d-flex align-items-center gap-3 mb-0" role="status"
+                 data-status-url="@Url.Action("Status", "Checkout", new { orderId = Model.Id })">
+                <span class="spinner-border spinner-border-sm flex-shrink-0" aria-hidden="true"></span>
+                <span id="payment-wait-text">
+                    We are waiting for the payment confirmation from the payment provider. This usually takes a few seconds.
+                    This page updates by itself, you do not need to pay again.
+                </span>
+            </div>
+        }
+        else if (Model.Status == OrderStatus.Cancelled)
+        {
+            <div class="alert alert-secondary mb-0" role="alert">
+                The payment was not completed, so this order was cancelled. The reserved stock was released
+                and the items are back in your cart.
             </div>
         }
         else
@@ -66,5 +99,46 @@
 <div class="d-flex flex-wrap gap-2">
     <a class="btn btn-primary" asp-controller="Orders" asp-action="Details" asp-route-id="@Model.Id">View order details</a>
     <a class="btn btn-outline-secondary" asp-controller="Orders" asp-action="Index">My orders</a>
-    <a class="btn btn-outline-secondary" asp-controller="Home" asp-action="Index">Continue shopping</a>
+    @if (Model.Status == OrderStatus.Cancelled)
+    {
+        <a class="btn btn-outline-secondary" asp-controller="Cart" asp-action="Index">Back to cart</a>
+    }
+    else
+    {
+        <a class="btn btn-outline-secondary" asp-controller="Home" asp-action="Index">Continue shopping</a>
+    }
 </div>
+
+@section Scripts {
+    @if (waiting)
+    {
+        <script>
+            (function () {
+                var box = document.getElementById('payment-wait');
+                if (!box) { return; }
+                var text = document.getElementById('payment-wait-text');
+                var url = box.getAttribute('data-status-url');
+                var tries = 0, maxTries = 20;            // 20 x 3 seconds = about one minute
+
+                function schedule() {
+                    if (tries >= maxTries) {
+                        text.textContent = 'The confirmation is taking longer than usual. You do not need to pay again. ' +
+                                           'Check "My orders" in a minute to see the final status.';
+                        return;
+                    }
+                    setTimeout(check, 3000);
+                }
+
+                function check() {
+                    tries++;
+                    fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+                        .then(function (r) { if (!r.ok) { throw new Error('status ' + r.status); } return r.json(); })
+                        .then(function (d) { if (d.settled) { location.reload(); } else { schedule(); } })
+                        .catch(schedule);                  // a network hiccup must not stop the checking
+                }
+
+                schedule();
+            })();
+        </script>
+    }
+}
