@@ -114,7 +114,7 @@ public class AccountController : AppControllerBase
 
         if (await _users.IsInRoleAsync(user, Roles.SuperAdmin))
         {
-            return RedirectToAction("Index", "Commission", new { area = "Admin" });
+            return RedirectToAction("Index", "Dashboard", new { area = "Admin" });
         }
 
         if (await _users.IsInRoleAsync(user, Roles.Vendor))

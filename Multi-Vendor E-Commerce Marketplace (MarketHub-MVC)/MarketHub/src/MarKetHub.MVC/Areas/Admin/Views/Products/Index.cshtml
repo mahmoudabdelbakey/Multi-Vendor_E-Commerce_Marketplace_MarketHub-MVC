@@ -1,0 +1,101 @@
+@using MarketHub.MVC.ViewModels
+@using static MarketHub.MVC.Infrastructure.UiHelpers
+@model AdminProductsViewModel
+@{
+    ViewData["Title"] = "Moderate products";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h1 class="h3 mb-0">Moderate products</h1>
+    <form method="get" class="d-flex gap-2">
+        <input class="form-control" type="search" name="search" value="@Model.Search" placeholder="Product or store name" maxlength="100" />
+        <button class="btn btn-outline-secondary" type="submit">Search</button>
+    </form>
+</div>
+
+@if (Model.Result.Items.Count == 0)
+{
+    <div class="alert alert-light border">No products found.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+            <tr>
+                <th>Product</th><th>Store</th><th>Category</th>
+                <th class="text-end">Price</th><th class="text-end">Stock</th>
+                <th>Status</th><th></th>
+            </tr>
+            </thead>
+            <tbody>
+            @foreach (var p in Model.Result.Items)
+            {
+                <tr>
+                    <td>@p.Name</td>
+                    <td>@p.StoreName</td>
+                    <td>@p.CategoryName</td>
+                    <td class="text-end">@Money(p.Price)</td>
+                    <td class="text-end">@p.StockQuantity</td>
+                    <td>
+                        @if (p.ModerationReason is not null)
+                        {
+                            <span class="badge text-bg-danger">Hidden by admin</span>
+                            <div class="small text-muted">@p.ModerationReason</div>
+                        }
+                        else if (p.IsActive)
+                        {
+                            <span class="badge text-bg-success">Visible</span>
+                        }
+                        else
+                        {
+                            <span class="badge text-bg-secondary">Hidden by vendor</span>
+                        }
+                    </td>
+                    <td class="text-end">
+                        @if (p.ModerationReason is not null)
+                        {
+                            <form method="post" asp-area="Admin" asp-controller="Products" asp-action="Restore" asp-route-id="@p.Id">
+                                <input type="hidden" name="search" value="@Model.Search" />
+                                <input type="hidden" name="page" value="@Model.Result.Page" />
+                                <button class="btn btn-outline-success btn-sm" type="submit">Restore</button>
+                            </form>
+                        }
+                        else
+                        {
+                            <details>
+                                <summary class="btn btn-outline-danger btn-sm">Hide</summary>
+                                <form method="post" class="mt-2 text-start" style="min-width:16rem"
+                                      asp-area="Admin" asp-controller="Products" asp-action="Hide" asp-route-id="@p.Id">
+                                    <input type="hidden" name="search" value="@Model.Search" />
+                                    <input type="hidden" name="page" value="@Model.Result.Page" />
+                                    <label class="form-label small mb-1" for="reason-@p.Id">Reason (shown to the vendor)</label>
+                                    <input class="form-control form-control-sm mb-2" id="reason-@p.Id" name="reason" required maxlength="500" />
+                                    <button class="btn btn-danger btn-sm" type="submit">Hide product</button>
+                                </form>
+                            </details>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+
+    @if (Model.Result.TotalPages > 1)
+    {
+        <nav aria-label="Products pagination">
+            <ul class="pagination justify-content-center">
+                <li class="page-item @(Model.Result.HasPrevious ? "" : "disabled")">
+                    <a class="page-link" asp-area="Admin" asp-controller="Products" asp-action="Index"
+                       asp-route-search="@Model.Search" asp-route-page="@(Model.Result.Page - 1)">Previous</a>
+                </li>
+                <li class="page-item disabled"><span class="page-link">Page @Model.Result.Page of @Model.Result.TotalPages</span></li>
+                <li class="page-item @(Model.Result.HasNext ? "" : "disabled")">
+                    <a class="page-link" asp-area="Admin" asp-controller="Products" asp-action="Index"
+                       asp-route-search="@Model.Search" asp-route-page="@(Model.Result.Page + 1)">Next</a>
+                </li>
+            </ul>
+        </nav>
+    }
+}

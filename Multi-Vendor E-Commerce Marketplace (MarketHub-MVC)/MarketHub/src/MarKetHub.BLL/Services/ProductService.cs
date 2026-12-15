@@ -208,7 +208,8 @@ public class ProductService : IProductService
         product.Price = input.Price;
         product.StockQuantity = input.StockQuantity;
         product.CategoryId = input.CategoryId;
-        product.IsActive = input.IsActive;
+        // TASK-62: a product hidden by the admin stays hidden, whatever the checkbox says.
+        product.IsActive = product.ModerationReason is null && input.IsActive;
         product.UpdatedAt = DateTime.UtcNow;
 
         var savedFiles = new List<string>();
@@ -246,6 +247,12 @@ public class ProductService : IProductService
         if (product is null)
         {
             return Result.NotFoundResult("Product not found.");
+        }
+
+        // TASK-62: only the admin can make a moderated product visible again.
+        if (isActive && product.ModerationReason is not null)
+        {
+            return Result.Fail("This product was hidden by an administrator and cannot be shown again. Reason: " + product.ModerationReason);
         }
 
         product.IsActive = isActive;

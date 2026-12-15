@@ -1,0 +1,142 @@
+@using MarKetHub.DAL.Enums
+@using MarketHub.BLL.Models
+@using static MarketHub.MVC.Infrastructure.UiHelpers
+@model AdminDashboardDto
+@{
+    ViewData["Title"] = "Admin dashboard";
+    var maxDay = Model.Last7Days.Count == 0 ? 0m : Model.Last7Days.Max(d => d.Amount);
+    var net = Model.GrossRevenue - Model.TotalCommission;
+}
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <h1 class="h3 mb-0">Admin dashboard</h1>
+    <div class="d-flex gap-2 flex-wrap">
+        <a class="btn btn-outline-secondary" asp-area="Admin" asp-controller="VendorApplications" asp-action="Index">Vendors</a>
+        <a class="btn btn-outline-secondary" asp-area="Admin" asp-controller="Products" asp-action="Index">Moderate products</a>
+        <a class="btn btn-outline-secondary" asp-area="Admin" asp-controller="Orders" asp-action="Index">All orders</a>
+    </div>
+</div>
+
+@* Money: only paid orders count (paid or completed, cancelled items excluded). *@
+<div class="row g-3 mb-3">
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="card h-100"><div class="card-body">
+            <div class="text-muted small">Gross sales</div>
+            <div class="h3 mb-0">@Money(Model.GrossRevenue)</div>
+            <div class="text-muted small">Paid orders, all vendors</div>
+        </div></div>
+    </div>
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="card h-100 border-success"><div class="card-body">
+            <div class="text-muted small">Platform commission</div>
+            <div class="h3 mb-0 text-success">@Money(Model.TotalCommission)</div>
+            <div class="text-muted small">Recorded commissions</div>
+        </div></div>
+    </div>
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="card h-100"><div class="card-body">
+            <div class="text-muted small">Vendors' share</div>
+            <div class="h3 mb-0">@Money(net)</div>
+            <div class="text-muted small">Gross sales minus commission</div>
+        </div></div>
+    </div>
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="card h-100"><div class="card-body">
+            <div class="text-muted small">Orders</div>
+            <div class="h3 mb-0">@Model.PaidOrders <span class="text-muted fs-6">paid of @Model.TotalOrders</span></div>
+            <div class="text-muted small">@Model.RegisteredUsers registered users</div>
+        </div></div>
+    </div>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-12 col-lg-4">
+        <div class="card h-100"><div class="card-body">
+            <h2 class="h6">Vendors by status</h2>
+            <ul class="list-unstyled mb-0">
+                <li class="d-flex justify-content-between"><span>Approved</span><strong>@Model.ApprovedVendors</strong></li>
+                <li class="d-flex justify-content-between">
+                    <span>Pending</span>
+                    <strong>
+                        @if (Model.PendingVendors > 0)
+                        {
+                            <a asp-area="Admin" asp-controller="VendorApplications" asp-action="Index" asp-route-status="@VendorStatus.Pending">@Model.PendingVendors</a>
+                        }
+                        else
+                        {
+                            @Model.PendingVendors
+                        }
+                    </strong>
+                </li>
+                <li class="d-flex justify-content-between"><span>Suspended</span><strong>@Model.SuspendedVendors</strong></li>
+                <li class="d-flex justify-content-between border-top mt-2 pt-2"><span>All vendors</span><strong>@Model.TotalVendors</strong></li>
+            </ul>
+        </div></div>
+    </div>
+    <div class="col-12 col-lg-4">
+        <div class="card h-100"><div class="card-body">
+            <h2 class="h6">Orders by status</h2>
+            <ul class="list-unstyled mb-0">
+                @foreach (var s in Model.OrdersByStatus ?? Array.Empty<StatusCountDto>())
+                {
+                    <li class="d-flex justify-content-between"><span>@s.Status</span><strong>@s.Count</strong></li>
+                }
+            </ul>
+        </div></div>
+    </div>
+    <div class="col-12 col-lg-4">
+        <div class="card h-100"><div class="card-body">
+            <h2 class="h6">Products</h2>
+            <div class="h3 mb-0">@Model.TotalProducts</div>
+            <div class="text-muted small mb-2">@Model.ActiveProducts visible in the store</div>
+            <a class="btn btn-outline-secondary btn-sm" asp-area="Admin" asp-controller="Products" asp-action="Index">Moderate products</a>
+        </div></div>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-12 col-lg-7">
+        <div class="card h-100"><div class="card-body">
+            <h2 class="h6">Revenue, last 7 days</h2>
+            <div class="d-flex align-items-end gap-2" style="height:180px" role="img" aria-label="Revenue per day for the last 7 days">
+                @foreach (var d in Model.Last7Days)
+                {
+                    var pct = maxDay <= 0 ? 0 : (int)Math.Round(d.Amount / maxDay * 100m);
+                    <div class="flex-fill d-flex flex-column justify-content-end align-items-center h-100">
+                        <div class="small text-muted">@(d.Amount > 0 ? Money(d.Amount) : "")</div>
+                        <div class="bg-primary w-100 rounded-top" style="height:@(Math.Max(pct, d.Amount > 0 ? 3 : 0))%" title="@Money(d.Amount)"></div>
+                    </div>
+                }
+            </div>
+            <div class="d-flex gap-2 mt-1">
+                @foreach (var d in Model.Last7Days)
+                {
+                    <div class="flex-fill text-center small text-muted">@d.Date.ToString("dd MMM")</div>
+                }
+            </div>
+        </div></div>
+    </div>
+    <div class="col-12 col-lg-5">
+        <div class="card h-100"><div class="card-body">
+            <h2 class="h6">Top vendors</h2>
+            @if (Model.TopVendors.Count == 0)
+            {
+                <div class="text-muted">No paid orders yet.</div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead><tr><th>Store</th><th class="text-end">Sales</th><th class="text-end">Commission</th></tr></thead>
+                        <tbody>
+                        @foreach (var v in Model.TopVendors)
+                        {
+                            <tr><td>@v.StoreName</td><td class="text-end">@Money(v.GrossSales)</td><td class="text-end">@Money(v.Commission)</td></tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div></div>
+    </div>
+</div>

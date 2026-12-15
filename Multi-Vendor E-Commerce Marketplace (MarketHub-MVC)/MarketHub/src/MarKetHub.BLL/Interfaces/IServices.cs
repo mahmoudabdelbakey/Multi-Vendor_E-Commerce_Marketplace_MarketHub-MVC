@@ -147,6 +147,12 @@ public interface IAdminService
     Task<AdminDashboardDto> GetDashboardAsync(CancellationToken ct = default);
     Task<PagedResult<AdminProductDto>> ListProductsAsync(string? search, int page, int pageSize, CancellationToken ct = default);
     Task<Result> SetProductActiveAsync(int productId, bool isActive, CancellationToken ct = default);
+
+    /// <summary>TASK-62. Hides a product from the store. The reason is required (max 500 characters).</summary>
+    Task<Result> HideProductAsync(int productId, string reason, CancellationToken ct = default);
+
+    /// <summary>TASK-62. Shows a hidden product again and clears the moderation reason.</summary>
+    Task<Result> RestoreProductAsync(int productId, CancellationToken ct = default);
 }
 
 public interface IReviewService
