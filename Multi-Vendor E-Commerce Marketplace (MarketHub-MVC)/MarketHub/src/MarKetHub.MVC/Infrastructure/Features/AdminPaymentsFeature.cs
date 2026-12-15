@@ -10,6 +10,7 @@ public static class AdminPaymentsFeature
     {
         services.AddScoped<ICommissionService, CommissionService>();
         services.AddScoped<ICategoryService, CategoryService>();
+        services.AddScoped<IAdminService, AdminService>();
 
         services.Configure<StripeOptions>(configuration.GetSection(StripeOptions.SectionName));
         services.AddScoped<IStripeWebhookService, StripeWebhookService>();

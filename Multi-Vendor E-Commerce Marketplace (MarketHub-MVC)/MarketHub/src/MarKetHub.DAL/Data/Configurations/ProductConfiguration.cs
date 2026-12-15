@@ -16,6 +16,7 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
 
         b.Property(p => p.Name).HasMaxLength(150).IsRequired();
         b.Property(p => p.Description).HasMaxLength(4000);
+        b.Property(p => p.ModerationReason).HasMaxLength(500);
         b.Property(p => p.Price).HasColumnType("decimal(18,2)");
         b.Property(p => p.RowVersion).IsRowVersion();
 
