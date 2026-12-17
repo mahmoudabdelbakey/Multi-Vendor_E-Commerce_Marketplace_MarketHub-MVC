@@ -1,38 +1,46 @@
 ﻿@model MarketHub.BLL.Common.PagedResult<MarketHub.BLL.Models.ProductListItemDto>
 
+@{
+    var currentQuery = ViewContext.HttpContext.Request.Query;
+
+    string PageUrl(int page)
+    {
+        var parts = new List<string>();
+
+        foreach (var item in currentQuery)
+        {
+            if (string.Equals(item.Key, "Page", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            foreach (var value in item.Value)
+            {
+                parts.Add($"{Uri.EscapeDataString(item.Key)}={Uri.EscapeDataString(value ?? string.Empty)}");
+            }
+        }
+
+        parts.Add($"Page={page}");
+        return "/Products?" + string.Join("&", parts);
+    }
+}
+
 @if (Model.TotalPages > 1)
 {
     <nav aria-label="Product pagination">
         <ul class="pagination justify-content-center">
 
             <li class="page-item @(Model.Page <= 1 ? "disabled" : "")">
-                <a class="page-link"
-                   asp-controller="Catalog"
-                   asp-action="Index"
-                   asp-route-Page="@(Model.Page - 1)">
-                    Previous
-                </a>
+                <a class="page-link" href="@PageUrl(Model.Page - 1)">Previous</a>
             </li>
 
             @for (int page = 1; page <= Model.TotalPages; page++)
             {
                 <li class="page-item @(page == Model.Page ? "active" : "")">
-                    <a class="page-link"
-                       asp-controller="Catalog"
-                       asp-action="Index"
-                       asp-route-Page="@(page)">
-                        @(page)
-                    </a>
+                    <a class="page-link" href="@PageUrl(page)">@(page)</a>
                 </li>
             }
 
             <li class="page-item @(Model.Page >= Model.TotalPages ? "disabled" : "")">
-                <a class="page-link"
-                   asp-controller="Catalog"
-                   asp-action="Index"
-                   asp-route-Page="@(Model.Page + 1)">
-                    Next
-                </a>
+                <a class="page-link" href="@PageUrl(Model.Page + 1)">Next</a>
             </li>
 
         </ul>
